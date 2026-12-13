@@ -31,6 +31,7 @@ export class HealthMonitor implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = [];
   private subscription: vscode.Disposable | undefined;
   private latest: HealthSnapshot | undefined;
+  private disposed = false;
 
   constructor(
     private readonly bridge: JdbcBridge,
@@ -59,7 +60,7 @@ export class HealthMonitor implements vscode.Disposable {
         if (state === 'ready') {
           void this.start();
         } else if (state === 'stopped' || state === 'failed') {
-          this.stop();
+          void this.stop();
         }
       }),
       vscode.workspace.onDidChangeConfiguration((event) => {
@@ -82,8 +83,10 @@ export class HealthMonitor implements vscode.Disposable {
     const configuration = vscode.workspace.getConfiguration();
     const enabled = configuration.get<boolean>(Config.healthEnabled, true);
 
-    this.stop();
-    this.updateStatusBar();
+    // Awaited, not fired and forgotten: the unsubscribe has to be applied before the subscribe, or the
+    // bridge can receive them in the opposite order and the subscription the settings asked for is the one
+    // that gets cancelled.
+    await this.stop();
 
     if (!enabled) {
       return;
@@ -91,7 +94,10 @@ export class HealthMonitor implements vscode.Disposable {
 
     const intervalMillis = configuration.get<number>(Config.healthRefreshInterval, 2_000);
     try {
-      await this.bridge.request(Methods.healthSubscribe, { intervalMillis });
+      // `requestIfReady`, because health is a convenience: a configuration change must not be the reason a
+      // JVM is spawned, and a subscription cannot exist without one anyway. The bridge's own state change
+      // to 'ready' calls start() again, which is when the subscription is made.
+      await this.bridge.requestIfReady(Methods.healthSubscribe, { intervalMillis });
       log.debug(`Subscribed to health metrics every ${intervalMillis} ms`);
     } catch (error) {
       // Health is a convenience; failing to subscribe must not surface as an error dialog.
@@ -99,13 +105,25 @@ export class HealthMonitor implements vscode.Disposable {
     }
   }
 
-  stop(): void {
+  /**
+   * Stops the subscription and drops what was measured.
+   *
+   * `requestIfReady` rather than `request`: unsubscribing is a shutdown-shaped call, and `request` starts the
+   * bridge first. That made "stop" able to bring a JVM up during deactivation, or right after the restart
+   * policy had given up.
+   */
+  async stop(): Promise<void> {
     this.subscription?.dispose();
     this.subscription = undefined;
     this.latest = undefined;
-    void this.bridge.request(Methods.healthUnsubscribe).catch(() => {
+    try {
+      await this.bridge.requestIfReady(Methods.healthUnsubscribe);
+    } catch {
       // The bridge may not be running; nothing to unsubscribe from in that case.
-    });
+    }
+    // The status bar kept the last sample after the process it described was gone; hiding it (which this
+    // does once `latest` is cleared) is the difference between "unknown" and a stale number that looks live.
+    this.updateStatusBar();
   }
 
   /**
@@ -143,7 +161,10 @@ export class HealthMonitor implements vscode.Disposable {
   }
 
   dispose(): void {
-    this.stop();
+    // The stop runs detached, and its status-bar update happens after a round trip; the guard keeps it from
+    // touching an item that has already been disposed.
+    this.disposed = true;
+    void this.stop();
     for (const disposable of this.disposables) {
       disposable.dispose();
     }
@@ -164,6 +185,9 @@ export class HealthMonitor implements vscode.Disposable {
   }
 
   private updateStatusBar(): void {
+    if (this.disposed) {
+      return;
+    }
     const show = vscode.workspace.getConfiguration().get<boolean>(Config.healthShowStatusBar, true);
     if (!show || !this.latest) {
       this.statusBar.hide();

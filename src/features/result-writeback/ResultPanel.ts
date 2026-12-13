@@ -1,27 +1,28 @@
 import * as vscode from 'vscode';
 
-import { Config } from '../constants';
-import { Methods } from '../bridge/protocol';
-import type { JdbcBridge } from '../bridge/JdbcBridge';
+import { Config } from '../../constants';
+import { Methods } from '../../bridge/protocol';
+import type { JdbcBridge } from '../../bridge/JdbcBridge';
 import type {
   CellValue,
   QueryExecuteResult,
   QueryFetchResult,
   ResultColumnInfo,
-} from '../bridge/protocol';
-import { describeError, log } from '../util/logger';
-import { currentLocale, t } from '../util/i18n';
-import type { ConnectionService } from '../service/ConnectionService';
-import type { ExportService } from '../service/ExportService';
-import type { MetadataService } from '../service/MetadataService';
-import type { VirtualDocumentProvider } from '../util/VirtualDocuments';
+} from '../../bridge/protocol';
+import { describeError, log } from '../../util/logger';
+import { currentLocale, t } from '../../util/i18n';
+import type { ConnectionService } from '../../service/ConnectionService';
+import type { ExportService } from '../../service/ExportService';
+import type { MetadataService } from '../../service/MetadataService';
+import type { VirtualDocumentProvider } from '../../util/VirtualDocuments';
 import {
   buildStatements,
   countStatement,
   qualifiedTableName,
   sourceTableOf,
   type SourceTable,
-} from '../sql/statementBuilder';
+} from './statementBuilder';
+import { remapIdentity } from './identity';
 import {
   DEFAULT_PAGE_SIZE,
   type GridColumn,
@@ -30,7 +31,7 @@ import {
   type GridValue,
   type HostToWebviewMessage,
   type WebviewToHostMessage,
-} from './messages';
+} from '../../webview/messages';
 
 /** What a panel needs from the rest of the extension. */
 export interface ResultPanelDependencies {
@@ -78,13 +79,17 @@ export class ResultPanel implements vscode.Disposable {
   private lastMessage: HostToWebviewMessage | undefined;
 
   /**
-   * Columns that identify a row, per connection and table.
+   * Names of the columns that identify a row, per connection and table.
    *
    * Static, so the answer outlives the panel: a user who has said that `order_no` identifies a row
    * should not be asked again for the next query against the same table. Keyed by connection as well
    * as table, because one table name means different things on two databases.
+   *
+   * Names rather than column indexes: the same table can be selected in any order, so a remembered
+   * index would point at a different column in the next result and build a `WHERE` that matches the
+   * wrong rows.
    */
-  private static readonly identityCache = new Map<string, readonly number[]>();
+  private static readonly identityCache = new Map<string, readonly string[]>();
 
   /** The identity columns in force for what this panel is showing. */
   private identity: readonly number[] | undefined;
@@ -212,7 +217,11 @@ export class ResultPanel implements vscode.Disposable {
       pageSize: this.pageSize,
       elapsedMillis: result.elapsedMillis,
     };
-    this.panel.title = t('Result - {0}', connectionName);
+    // A bridge failure closes every panel; a result that arrives afterwards must not touch the
+    // disposed webview, which throws.
+    if (!this.disposed) {
+      this.panel.title = t('Result - {0}', connectionName);
+    }
     this.post(message);
   }
 
@@ -233,6 +242,11 @@ export class ResultPanel implements vscode.Disposable {
 
   /** Displays a failure. */
   setError(error: unknown, sql: string, connectionName: string): void {
+    // The panel is closed when the bridge dies, and the command that owned it still reports the
+    // failure it saw; writing to the webview then would throw over the real error.
+    if (this.disposed) {
+      return;
+    }
     this.sourceSql = sql;
     this.connectionName = connectionName;
     this.queryId = undefined;
@@ -495,31 +509,45 @@ export class ResultPanel implements vscode.Disposable {
     if (!force) {
       const remembered = ResultPanel.identityCache.get(key);
       if (remembered) {
-        this.identity = remembered;
-        return remembered;
+        const mapped = remapIdentity(remembered, this.columns);
+        if (mapped && mapped.length > 0) {
+          this.identity = mapped;
+          return mapped;
+        }
+        // The remembered answer came from a result that selected those columns; this one does not, so
+        // the cache is ignored rather than reused by index. The key is read again below, and the user
+        // is asked when that does not cover a column this result selected.
+        log.debug(
+          `Remembered identity columns of ${table.name} are not all in this result; re-reading the key`,
+        );
       }
       const primary = await this.primaryKeyColumns(connectionId, table);
-      if (primary.length > 0) {
+      const mapped = primary.length > 0 ? remapIdentity(primary, this.columns) : undefined;
+      if (mapped && mapped.length > 0) {
         ResultPanel.identityCache.set(key, primary);
-        this.identity = primary;
-        return primary;
+        this.identity = mapped;
+        return mapped;
       }
     }
 
     const chosen = await this.askIdentityColumns(table);
-    if (!chosen || chosen.length === 0) {
+    if (!chosen) {
+      return undefined;
+    }
+    const mapped = remapIdentity(chosen, this.columns);
+    if (!mapped || mapped.length === 0) {
       return undefined;
     }
     ResultPanel.identityCache.set(key, chosen);
-    this.identity = chosen;
-    return chosen;
+    this.identity = mapped;
+    return mapped;
   }
 
-  /** The result's column indexes that the table's primary key covers, or none. */
+  /** The names of the table's primary-key columns, or none when it has no key that could be read. */
   private async primaryKeyColumns(
     connectionId: string,
     table: SourceTable,
-  ): Promise<readonly number[]> {
+  ): Promise<readonly string[]> {
     try {
       const columns = await this.options.metadata.columns({
         connectionId,
@@ -528,17 +556,11 @@ export class ResultPanel implements vscode.Disposable {
         table: table.name,
         url: this.options.connections.urlOf(connectionId),
       });
-      const keys: number[] = [];
-      this.columns.forEach((column, index) => {
-        const match = columns.find(
-          (candidate) => candidate.name.toLowerCase() === column.name.toLowerCase(),
-        );
-        if (match?.primaryKey) {
-          keys.push(index);
-        }
-      });
+      const keys = columns
+        .filter((column) => column.primaryKey)
+        .map((column) => column.name);
       if (keys.length > 0) {
-        log.debug(`Identified rows of ${table.name} by its primary key: ${this.identityNames(keys)}`);
+        log.debug(`Identified rows of ${table.name} by its primary key: ${keys.join(', ')}`);
       }
       return keys;
     } catch (error) {
@@ -548,8 +570,8 @@ export class ResultPanel implements vscode.Disposable {
     }
   }
 
-  /** Shows the result's columns and lets the user pick the ones that identify a row. */
-  private async askIdentityColumns(table: SourceTable): Promise<readonly number[] | undefined> {
+  /** Lets the user pick which columns identify a row, and returns their names in result order. */
+  private async askIdentityColumns(table: SourceTable): Promise<readonly string[] | undefined> {
     const picked = await vscode.window.showQuickPick(
       this.columns.map((column, index) => ({
         label: column.label || column.name,
@@ -567,7 +589,11 @@ export class ResultPanel implements vscode.Disposable {
     if (!picked || picked.length === 0) {
       return undefined;
     }
-    return picked.map((entry) => entry.index).sort((left, right) => left - right);
+    const names = [...picked]
+      .sort((left, right) => left.index - right.index)
+      .map((entry) => this.columns[entry.index]?.name)
+      .filter((name): name is string => name !== undefined);
+    return names.length > 0 ? names : undefined;
   }
 
   /** Tells the grid which columns are in force, so the panel can say what a statement will match. */
@@ -657,6 +683,9 @@ export class ResultPanel implements vscode.Disposable {
       sql: this.sourceSql,
       suggestedName: this.suggestedFileName(),
       connectionName: this.connectionName,
+      // The bridge quotes the identifiers it writes into INSERT statements with this, so an exported
+      // SQL file loads back into a database whose names need quoting.
+      identifierQuote: this.quoteFor(),
     });
   }
 

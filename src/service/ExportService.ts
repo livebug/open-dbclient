@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { Config } from '../constants';
 import { ErrorCodes, Methods } from '../bridge/protocol';
 import type { JdbcBridge } from '../bridge/JdbcBridge';
+import type { QueryExportParams } from '../bridge/protocol';
 import { describeError, log } from '../util/logger';
 import { t } from '../util/i18n';
 
@@ -61,6 +62,33 @@ interface ExportResult {
 }
 
 /**
+ * What to export, and how the bridge should spell the identifiers it writes.
+ *
+ * `queryId` exports a cached result and `sql` runs the statement again; one of them is required. A
+ * caller may supply both, so that a result the bridge has already evicted is re-run instead of
+ * reported as unavailable.
+ */
+export interface ExportRequest {
+  readonly connectionId: string;
+  readonly queryId?: string;
+  readonly sql?: string;
+  /** File name to offer, without an extension. */
+  readonly suggestedName: string;
+  /** Target table for `INSERT` output, as the user gave it or pre-quoted by the caller. */
+  readonly tableName?: string;
+  /** The connection's name as the user knows it, for the log line. */
+  readonly connectionName?: string;
+  /**
+   * The driver's identifier quote character, or undefined when the database cannot quote.
+   *
+   * Passed on to the bridge for `sql` output: the INSERT statement's column names come from the result
+   * metadata, and a name with a space, a reserved word or a non-ASCII character needs quoting there
+   * just as it does in the statements the extension writes itself.
+   */
+  readonly identifierQuote?: string;
+}
+
+/**
  * Saves query results to a file.
  *
  * The file is written by the bridge, not streamed through this process. That is the whole point of
@@ -74,19 +102,9 @@ export class ExportService {
   /**
    * Prompts for a format and destination, then exports.
    *
-   * @param source exactly one of `queryId` or `sql` must be set: the first exports a result the user
-   *               is looking at, the second runs the statement again and streams the whole result
-   * @param suggestedName file name to offer, without an extension
+   * @param source what to export and the quoting the bridge should use for identifiers
    */
-  async exportResult(source: {
-    connectionId: string;
-    queryId?: string;
-    sql?: string;
-    suggestedName: string;
-    tableName?: string;
-    /** The connection's name as the user knows it, for the log line. */
-    connectionName?: string;
-  }): Promise<void> {
+  async exportResult(source: ExportRequest): Promise<void> {
     if (!source.queryId && !source.sql) {
       void vscode.window.showErrorMessage(t('There is nothing to export.'));
       return;
@@ -166,21 +184,24 @@ export class ExportService {
           title: t('Exporting to {0}', target.fsPath.split(/[\\/]/).pop() ?? ''),
           cancellable: false,
         },
-        () =>
-          this.bridge.request<ExportResult>(
-            Methods.queryExport,
-            {
-              connectionId: source.connectionId,
-              queryId: from.queryId,
-              sql: from.sql,
-              format: choice.format,
-              filePath: target.fsPath,
-              tableName,
-              options,
-            },
+        () => {
+          const params: QueryExportParams = {
+            connectionId: source.connectionId,
+            queryId: from.queryId,
+            sql: from.sql,
+            format: choice.format,
+            filePath: target.fsPath,
+            tableName,
+            options,
+            // The bridge quotes the INSERT statement's identifiers with this, so an exported file
+            // loads back into a database whose names need quoting.
+            quote: source.identifierQuote,
+          };
+          return this.bridge.request<ExportResult>(Methods.queryExport, params, {
             // Exports are unbounded by design, so there is no sensible deadline.
-            { timeoutMs: 0 },
-          ),
+            timeoutMs: 0,
+          });
+        },
       );
 
     try {

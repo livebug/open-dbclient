@@ -336,6 +336,12 @@ export const ZH_CN: Record<string, string> = {
   'Downloading JDBC driver': '正在下载 JDBC 驱动',
   'Maven Central responded with {0} {1}': 'Maven Central 返回 {0} {1}',
   'Could not download {0}: {1}': '无法下载 {0}:{1}',
+  'The download was redirected away from Maven Central (to {0})':
+    '下载被重定向离开了 Maven Central(到 {0})',
+  'The download exceeded the {0} MiB limit and was cancelled':
+    '下载超过 {0} MiB 上限,已取消',
+  'Maven Central returned an empty response for {0}':
+    'Maven Central 对 {0} 返回了空响应',
   '{0} downloaded but its driver could not load: {1}. The driver may need additional jars, which can be added with the same download command.':
     '{0} 已下载,但它的驱动无法加载:{1}。这个驱动可能还需要别的 jar,可以用同一个下载命令一并添加。',
   'Enter at least one groupId:artifactId:version': '至少填写一个 groupId:artifactId:version',
@@ -363,10 +369,16 @@ export const ZH_CN: Record<string, string> = {
   "The directive names '{0}', which is not a saved connection.":
     '指令里写的是「{0}」,它不是已保存的连接。',
   'Click to attach this file to a connection.': '点击把这个文件绑定到连接。',
+  "Reusing the connect to '{0}' that is already in flight": '复用正在进行的「{0}」连接',
 
   // ---- Java locator & bridge ----
   'No suitable Java installation was found.': '没有找到可用的 Java 安装。',
-  '{0} ({1}) could not be run': '{0}({1})无法运行',
+  '{0} ({1}) could not be run: {2}': '{0}({1})无法运行:{2}',
+  'its version could not be determined': '无法确定它的版本',
+  'it did not respond within {0} ms': '在 {0} 毫秒内没有响应',
+  'no executable was found at that path': '该路径下没有可执行文件',
+  'it could not be executed (permission denied)': '无法执行(权限不足)',
+  'it could not be executed ({0})': '无法执行({0})',
   '{0} ({1}) is Java {2}, and version {3} or newer is required':
     '{0}({1})是 Java {2},而需要 {3} 或更高版本',
   '  - no candidates were available': '  - 没有可检查的候选',
@@ -387,6 +399,11 @@ export const ZH_CN: Record<string, string> = {
   'The JDBC bridge is missing from this installation (expected at {0}). Reinstall the extension, or run "npm run bridge:compile" in a development checkout.':
     '这份安装里缺少 JDBC 桥(应该在 {0})。请重新安装扩展,或者在开发用的检出目录里执行 "npm run bridge:compile"。',
   'The JDBC bridge is not running.': 'JDBC 桥没有在运行。',
+  'The JDBC bridge is stopping.': 'JDBC 桥正在停止。',
+  'The JDBC bridge process ended before it became ready.': 'JDBC 桥进程在就绪之前就结束了。',
+  'The JDBC bridge {0} stream failed: {1}': 'JDBC 桥的 {0} 流出错:{1}',
+  'The JDBC bridge sent more than {0} bytes without a frame boundary; the stream was discarded.':
+    'JDBC 桥发送了超过 {0} 字节却没有帧边界,数据流已被丢弃。',
 
   // ---- 日志:桥与 Java ----
   'Stopping the JDBC bridge': '正在停止 JDBC 桥',
@@ -408,6 +425,13 @@ export const ZH_CN: Record<string, string> = {
   'Open DB Client activating ({0})': 'Open DB Client 正在激活({0})',
   'Open DB Client activated': 'Open DB Client 已激活',
   'Registering JDBC drivers failed': '注册 JDBC 驱动失败',
+  'Waiting for the JDBC bridge to stop': '等待 JDBC 桥停止',
+  'Stopping the JDBC bridge while it is starting': '在 JDBC 桥启动过程中停止它',
+  'Ignoring the exit of a superseded JDBC bridge process': '忽略已被替换的 JDBC 桥进程的退出',
+  'The JDBC bridge is running steadily; the automatic restart budget is reset':
+    'JDBC 桥已稳定运行,自动重启次数归零',
+  'Reusing the Java lookup result from earlier in this session':
+    '复用本次会话中已有的 Java 查找结果',
 
   // ---- 日志:元数据读取与规则 ----
   // 这类行是排查「为什么慢」的主要依据,所以中文里也保留连接名和对象名。
@@ -468,6 +492,8 @@ export const ZH_CN: Record<string, string> = {
   'the schema list is empty, so the table list was not read (a whole-catalog read is unsafe)':
     '模式列表为空,因此没有读取表列表(整库读取不安全)',
   'every table read failed': '所有表读取都失败了',
+  'Completion prefetch for {0} is incomplete after {1} ms: {2} table(s) read, {3} read(s) failed; retrying in about {4} s':
+    '补全预取 {0} 不完整(用时 {1} ms,读到 {2} 张表,{3} 次读取失败);约 {4} 秒后重试',
   'Completion has no table list for {0} after {1} ms: {2}':
     '补全没有 {0} 的表列表(已尝试 {1} ms):{2}',
   'Java lookup took {0} ms': '查找 Java 用时 {0} ms',
@@ -534,7 +560,7 @@ export const ZH_CN: Record<string, string> = {
   "Ignoring the variable pattern '{0}': it does not compile": '忽略变量匹配式「{0}」:它无法编译',
   'Merged {0} user connection template(s) over {1} bundled one(s)':
     '已用 {0} 个用户连接模板覆盖 {1} 个内置模板',
-  // ---- statements written from the result grid (src/sql/statementBuilder.ts) ----
+  // ---- statements written from the result grid (src/features/result-writeback/statementBuilder.ts) ----
   'a SQL array cannot be compared': 'SQL 数组无法用于比较',
   'the bridge could not carry this value (binary or unreadable)': '桥无法完整传递这个值(二进制或无法读取)',
   'the value was truncated for display': '这个值在显示时被截断了',

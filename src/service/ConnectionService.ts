@@ -27,6 +27,16 @@ export class ConnectionFailedError extends Error {
 }
 
 /**
+ * How long one connect attempt may take.
+ *
+ * Well above the bridge's default request timeout on purpose: opening a JDBC connection can involve name
+ * resolution, a VPN, TLS and a database-side session start, and cutting it off earlier reports a failure
+ * for a connection that the bridge then completes anyway. The driver's own `connectTimeout` is the setting
+ * meant to bound a hopeless attempt; this only catches a bridge that has stopped answering.
+ */
+const CONNECT_TIMEOUT_MS = 120_000;
+
+/**
  * Tracks which profiles are connected and brokers open/close.
  *
  * State lives here rather than in the tree so that every consumer - tree, status bar, SQL editor,
@@ -35,6 +45,8 @@ export class ConnectionFailedError extends Error {
  */
 export class ConnectionService implements vscode.Disposable {
   private readonly states = new Map<string, ConnectionState>();
+  /** Connects already in flight, so a double click or a retry shares one attempt instead of racing it. */
+  private readonly opens = new Map<string, Promise<ProbeResult>>();
   private readonly emitter = new vscode.EventEmitter<string>();
   private readonly subscriptions: vscode.Disposable[] = [];
 
@@ -131,8 +143,42 @@ export class ConnectionService implements vscode.Disposable {
     }
   }
 
-  /** Connects using a password supplied by the caller, bypassing stored credentials. */
-  async open(profile: ConnectionProfile, password: string | undefined, report = true): Promise<ProbeResult> {
+  /**
+   * Connects using a password supplied by the caller, bypassing stored credentials.
+   *
+   * Concurrent attempts for the same profile share the one already in flight. Two reasons: a double click
+   * on "connect" is otherwise two opens, and the Java side's open is not atomic - the second could create a
+   * second pool and silently replace the first. It also keeps a slow database from being retried on top of
+   * itself while the first attempt is still working, which is what a user does when the button appears to
+   * do nothing.
+   */
+  async open(
+    profile: ConnectionProfile,
+    password: string | undefined,
+    report = true,
+  ): Promise<ProbeResult> {
+    const inFlight = this.opens.get(profile.id);
+    if (inFlight) {
+      log.debug(t("Reusing the connect to '{0}' that is already in flight", profile.name));
+      return inFlight;
+    }
+
+    const attempt = this.performOpen(profile, password, report);
+    this.opens.set(profile.id, attempt);
+    try {
+      return await attempt;
+    } finally {
+      if (this.opens.get(profile.id) === attempt) {
+        this.opens.delete(profile.id);
+      }
+    }
+  }
+
+  private async performOpen(
+    profile: ConnectionProfile,
+    password: string | undefined,
+    report: boolean,
+  ): Promise<ProbeResult> {
     const startedAt = Date.now();
     this.setState(profile.id, { status: 'connecting' });
     log.info(t("Connecting to '{0}' ({1})", profile.name, profile.driverClassName));
@@ -150,6 +196,12 @@ export class ConnectionService implements vscode.Disposable {
       const result = await this.bridge.request<ProbeResult>(
         Methods.connectionOpen,
         this.toParams(profile, password),
+        // Explicit rather than the 30 s default: a slow database can legitimately take minutes to accept a
+        // session - a VPN handshake, a cold pool, an LDAP lookup - and timing out here is not harmless,
+        // because the bridge may have opened the connection by the time the caller gives up. The driver's
+        // own connect timeout is what should end a hopeless attempt, and this is the ceiling for the rest:
+        // handshake, pool creation and the capability probe.
+        { timeoutMs: CONNECT_TIMEOUT_MS },
       );
       const elapsedMillis = Date.now() - startedAt;
       this.setState(profile.id, {
@@ -240,7 +292,9 @@ export class ConnectionService implements vscode.Disposable {
   async disconnect(profileId: string): Promise<void> {
     log.debug(t("Closing connection '{0}'", profileId));
     try {
-      await this.bridge.request(Methods.connectionClose, { connectionId: profileId });
+      // Unconditional close is a shutdown-shaped call: `request` would start the bridge to tell it to close
+      // a connection it does not have, which is how disconnecting used to be able to spawn a JVM.
+      await this.bridge.requestIfReady(Methods.connectionClose, { connectionId: profileId });
     } catch (error) {
       // A failure here usually means the bridge is already gone, which has the same outcome.
       log.debug(t("Closing connection '{0}' failed: {1}", profileId, describeError(error)));

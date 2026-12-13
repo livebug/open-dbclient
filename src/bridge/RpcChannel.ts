@@ -29,6 +29,26 @@ export class RpcChannel implements Disposable {
         // Never rethrown: one bad line must not stop the remaining frames from being processed.
         log.warn(`Ignoring an unparseable frame from the JDBC bridge: ${describe(error)} (${truncate(raw)})`);
       },
+      {
+        onOverflow: (pendingBytes) => {
+          // A frame that never ends cannot be recovered in place: the process is still writing bytes this
+          // channel can never attribute to a request. Failing every request in flight says so at once,
+          // where clearing the buffer alone would leave callers waiting for a response that will never be
+          // parsed - the hang this limit exists to prevent.
+          log.warn(
+            `The JDBC bridge sent ${pendingBytes} bytes without a frame boundary; abandoning the stream`,
+          );
+          this.dispose(
+            new RpcError(
+              'PROTOCOL',
+              t(
+                'The JDBC bridge sent more than {0} bytes without a frame boundary; the stream was discarded.',
+                pendingBytes,
+              ),
+            ),
+          );
+        },
+      },
     );
   }
 
@@ -40,6 +60,11 @@ export class RpcChannel implements Disposable {
 
   /** Feeds bytes received from the bridge's stdout. */
   accept(chunk: Uint8Array): void {
+    if (this.disposed) {
+      // The process may keep writing after the channel gave up on it; parsing those bytes would only
+      // produce malformed-frame noise.
+      return;
+    }
     this.framer.push(chunk);
   }
 

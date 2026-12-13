@@ -35,7 +35,12 @@ export interface ActionContext {
   readonly table: string;
   readonly schema: string;
   readonly catalog: string;
-  /** `schema.table`, or just the table when there is no schema. */
+  /**
+   * `catalog.schema.table`, `schema.table`, or just the table - whichever of the parts exist.
+   *
+   * The catalog is included only when the caller says the driver reads inside catalogs; a driver that
+   * reports one but ignores it must not be handed a three-part name.
+   */
   readonly qualified: string;
 
   /**
@@ -118,6 +123,15 @@ export interface ActionContextInput {
   readonly connectionName: string;
   /** The quote character the database reported, or undefined when it cannot quote. */
   readonly quote: string | undefined;
+  /**
+   * Whether the catalog belongs in the qualified name.
+   *
+   * True for drivers that read tables inside catalogs (MySQL, SQL Server), where leaving it out names a
+   * same-named table in whichever database the connection happens to be pointed at. False for drivers
+   * that report a catalog but ignore it (PostgreSQL, openGauss), where `db.schema.table` is a name no
+   * table has. The caller decides from the probed capabilities, like every other catalog decision.
+   */
+  readonly includeCatalog?: boolean;
 }
 
 /** Quotes one identifier the way the database asks, doubling any embedded quote character. */
@@ -132,7 +146,8 @@ function quoteName(name: string, quote: string | undefined): string {
 export function buildActionContext(input: ActionContextInput): ActionContext {
   const catalog = input.catalog ?? '';
   const schema = input.schema ?? '';
-  const parts = [schema, input.table].filter((part) => part !== '');
+  const includeCatalog = input.includeCatalog === true && catalog !== '';
+  const parts = [includeCatalog ? catalog : '', schema, input.table].filter((part) => part !== '');
   const column = input.column ?? '';
   const remark = input.remark ?? '';
 

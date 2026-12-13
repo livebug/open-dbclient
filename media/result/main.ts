@@ -20,7 +20,7 @@ import type {
   WebviewToHostMessage,
 } from '../../src/webview/messages';
 import { setLocale, t } from '../../src/util/i18n';
-import { countStatement } from '../../src/sql/statementBuilder.ts';
+import { countStatement } from '../../src/features/result-writeback/statementBuilder.ts';
 
 declare function acquireVsCodeApi<T = unknown>(): {
   postMessage(message: WebviewToHostMessage): void;

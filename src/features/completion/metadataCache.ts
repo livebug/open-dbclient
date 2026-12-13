@@ -1,11 +1,11 @@
-import type { ColumnInfo, TableInfo } from '../bridge/protocol';
-import type { MetadataService } from '../service/MetadataService';
-import type { ConnectionService } from '../service/ConnectionService';
-import { isFresh } from './cacheAge';
+import type { ColumnInfo, TableInfo } from '../../bridge/protocol';
+import type { MetadataService } from '../../service/MetadataService';
+import type { ConnectionService } from '../../service/ConnectionService';
+import { isFresh } from '../../sql/cacheAge';
 import { prefetchScopes } from './prefetchPlan';
 import { parseQualifiedName, scopeOfTable, type QualifiedTableName } from './qualifiedName';
-import { t } from '../util/i18n';
-import { log } from '../util/logger';
+import { t } from '../../util/i18n';
+import { log } from '../../util/logger';
 
 /** The parts of a table listing that qualifier grouping needs. */
 type ColumnSourceTable = Pick<TableInfo, 'name' | 'schema' | 'catalog'>;
@@ -81,6 +81,16 @@ const PREFETCH_TABLE_BUDGET = 20_000;
 const PREFETCH_TIME_BUDGET_MS = 60_000;
 
 /**
+ * How long a failed metadata read is remembered before it is tried again.
+ *
+ * Long enough that a database which refuses a call is not asked on every keystroke, short enough that
+ * a driver that was briefly unavailable - or a bridge that was restarting - recovers while the user is
+ * still typing. Applies to a whole prefetch as well: a listing whose schema reads partly failed is
+ * retried after this, even though the partial answer is good enough to complete from.
+ */
+const FAILURE_BACKOFF_MS = 60_000;
+
+/**
  * Caches schema information for completion.
  *
  * Three tiers, because they cost very different amounts to obtain:
@@ -99,14 +109,31 @@ export class MetadataCache {
   private readonly columns = new Map<string, CacheEntry<readonly CachedColumn[]>>();
   private readonly columnOrder: string[] = [];
   /**
-   * Connections whose table prefetch failed, so completion asks once instead of on every keystroke.
+   * Table prefetches that failed, wholly or in part, so completion asks once instead of on every
+   * keystroke.
    *
    * Without this the failure left nothing behind - `tables` stayed empty - and completion, which runs on
    * every keystroke, retried the whole listing each time. A rule that throws, or a bridge that is
    * restarting, then cost one broken query per character typed. Cleared with the rest of a connection's
    * state, so reconnecting or refreshing asks again.
+   *
+   * A partly failed prefetch is recorded too: its data is published and usable, but it must be read
+   * again once the backoff expires. It cannot rely on the listing's own lifetime for that, because a
+   * lifetime of 0 means "never expires".
    */
   private readonly failedTables = new Map<string, number>();
+
+  /** Columns whose read failed, so a database that refuses the call is not asked on every keystroke. */
+  private readonly failedColumns = new Map<string, number>();
+
+  /**
+   * Per-connection generation of the cached state, bumped by {@link invalidate}.
+   *
+   * A prefetch that was already in flight when the user refreshed or the connection closed would
+   * otherwise publish its answer into the cleared cache: it describes a schema that is no longer
+   * current, so every point at which it writes compares the generation it started with.
+   */
+  private readonly generations = new Map<string, number>();
 
   private readonly tableLoads = new Map<string, Promise<void>>();
   private readonly columnLoads = new Map<string, Promise<readonly CachedColumn[]>>();
@@ -125,6 +152,16 @@ export class MetadataCache {
   /** True while an entry read at {@code loadedAt} is still within the configured lifetime. */
   private fresh(loadedAt: number): boolean {
     return isFresh(loadedAt, this.ttlMs(), this.now());
+  }
+
+  /** The generation a read of this connection's listing belongs to. */
+  private generationOf(connectionId: string): number {
+    return this.generations.get(connectionId) ?? 0;
+  }
+
+  /** Marks everything cached for a connection as belonging to the past. */
+  private bumpGeneration(connectionId: string): void {
+    this.generations.set(connectionId, this.generationOf(connectionId) + 1);
   }
 
   /**
@@ -150,25 +187,36 @@ export class MetadataCache {
    *
    * An expired listing is reloaded rather than served: the tree keeps answering from its own cache in the
    * meantime, so the cost is a background read, not a blank completion list.
+   *
+   * A failed read is retried after {@link FAILURE_BACKOFF_MS}, and that check comes before the freshness
+   * one: a partly failed prefetch publishes usable data with the lifetime of a successful one, so
+   * `fresh()` would keep it - for as long as the setting says, or for ever when the setting is 0 -
+   * although part of the database was never read.
    */
   ensureTables(connectionId: string): Promise<void> {
-    const cached = this.tables.get(connectionId);
-    if (cached !== undefined && this.fresh(cached.loadedAt)) {
-      return Promise.resolve();
-    }
     const failedAt = this.failedTables.get(connectionId);
     if (failedAt !== undefined) {
-      if (this.fresh(failedAt)) {
+      if (this.now() - failedAt < FAILURE_BACKOFF_MS) {
         return Promise.resolve();
       }
-      // The failure has aged out with the listing, so asking again is worth it.
+      // The failure has aged out, so asking again is worth it.
       this.failedTables.delete(connectionId);
+    } else {
+      const cached = this.tables.get(connectionId);
+      if (cached !== undefined && this.fresh(cached.loadedAt)) {
+        return Promise.resolve();
+      }
     }
     const existing = this.tableLoads.get(connectionId);
     if (existing) {
       return existing;
     }
 
+    // Recorded so that a global invalidate is able to discard this load: the map is what the publish
+    // point compares against, so a connection with a read in flight has to have an entry.
+    if (!this.generations.has(connectionId)) {
+      this.generations.set(connectionId, 0);
+    }
     const load = this.loadTables(connectionId).finally(() => this.tableLoads.delete(connectionId));
     this.tableLoads.set(connectionId, load);
     return load;
@@ -193,6 +241,16 @@ export class MetadataCache {
       return cached.data;
     }
 
+    const failedAt = this.failedColumns.get(key);
+    if (failedAt !== undefined) {
+      if (this.now() - failedAt < FAILURE_BACKOFF_MS) {
+        // Empty for this request only: the failure is not a fact about the table, so it cannot be
+        // remembered as "this table has no columns".
+        return [];
+      }
+      this.failedColumns.delete(key);
+    }
+
     const inFlight = this.columnLoads.get(key);
     if (inFlight) {
       return inFlight;
@@ -200,6 +258,12 @@ export class MetadataCache {
 
     const load = this.loadColumns(connectionId, name)
       .then((columns) => {
+        if (columns === undefined) {
+          // A failed read is remembered as a failure with a short lifetime, not as an empty column
+          // list with the cache's lifetime: the latter hid the table's completion for minutes.
+          this.failedColumns.set(key, this.now());
+          return [] as readonly CachedColumn[];
+        }
         this.remember(key, columns, limit);
         return columns;
       })
@@ -209,21 +273,36 @@ export class MetadataCache {
     return load;
   }
 
-  /** Drops everything for a connection, or for every connection. */
+  /**
+   * Drops everything for a connection, or for every connection.
+   *
+   * The generation is bumped rather than cleared: a read that was already in flight holds the value it
+   * started with, and resetting the counter to zero would make it look current again.
+   */
   invalidate(connectionId?: string): void {
     if (!connectionId) {
+      for (const id of [...this.generations.keys()]) {
+        this.bumpGeneration(id);
+      }
       this.tables.clear();
       this.failedTables.clear();
       this.columns.clear();
       this.columnOrder.length = 0;
+      this.failedColumns.clear();
       return;
     }
 
+    this.bumpGeneration(connectionId);
     this.tables.delete(connectionId);
     this.failedTables.delete(connectionId);
     for (const key of [...this.columns.keys()]) {
       if (key.startsWith(`${connectionId}|`)) {
         this.columns.delete(key);
+      }
+    }
+    for (const key of [...this.failedColumns.keys()]) {
+      if (key.startsWith(`${connectionId}|`)) {
+        this.failedColumns.delete(key);
       }
     }
   }
@@ -237,6 +316,10 @@ export class MetadataCache {
       return;
     }
     const startedAt = Date.now();
+    // The generation this read belongs to. Everything it publishes is discarded once the cache is
+    // invalidated, because the answer would describe the schema as it was before the refresh.
+    const generation = this.generationOf(connectionId);
+    const current = (): boolean => this.generationOf(connectionId) === generation;
     const scope = {
       connectionId,
       catalog: this.catalogFor(connectionId),
@@ -281,6 +364,9 @@ export class MetadataCache {
       // rest is still being read. Replacing the whole entry only at the end is what made a slow
       // database look like a broken completion list.
       const publish = (): void => {
+        if (!current()) {
+          return;
+        }
         this.tables.set(connectionId, {
           data: {
             names: allTables.map((table) => table.name),
@@ -325,8 +411,28 @@ export class MetadataCache {
       if (allTables.length === 0 && failedReads > 0) {
         // Every read failed. Leaving an empty-but-successful entry behind is what turns this into a
         // silent, keyword-only completion list for the whole lifetime of the cache.
-        this.tables.delete(connectionId);
+        if (current()) {
+          this.tables.delete(connectionId);
+        }
         throw new Error(t('every table read failed'));
+      }
+
+      if (failedReads > 0 && current()) {
+        // Some schemas could not be read. What arrived is published and stays usable, but the listing
+        // is not complete, so it must be read again once the backoff expires - see ensureTables. The
+        // timestamp is separate from the entry's `loadedAt` on purpose: the entry's lifetime can be
+        // "never", and then freshness alone would never retry.
+        this.failedTables.set(connectionId, this.now());
+        log.warn(
+          t(
+            'Completion prefetch for {0} is incomplete after {1} ms: {2} table(s) read, {3} read(s) failed; retrying in about {4} s',
+            this.connections.displayNameOf(connectionId) ?? connectionId,
+            Date.now() - startedAt,
+            allTables.length,
+            failedReads,
+            Math.round(FAILURE_BACKOFF_MS / 1000),
+          ),
+        );
       }
 
       log.debug(
@@ -338,8 +444,13 @@ export class MetadataCache {
         ),
       );
     } catch (error) {
+      // A read that finished after the cache was invalidated says nothing about the current schema, so
+      // it must not leave a failure behind that blocks the retry the user just asked for.
+      if (!current()) {
+        return;
+      }
       // Remembered, because completion runs on every keystroke and this failed once already. The
-      // timestamp lets the failure age out with the listing instead of blocking retries forever.
+      // timestamp lets the failure age out instead of blocking retries forever.
       this.failedTables.set(connectionId, this.now());
       // Visible at the default level: "completion only shows keywords" is otherwise indistinguishable
       // from "there is nothing to complete", and this line is where the reason can be read.
@@ -357,7 +468,7 @@ export class MetadataCache {
   private async loadColumns(
     connectionId: string,
     name: QualifiedTableName,
-  ): Promise<readonly CachedColumn[]> {
+  ): Promise<readonly CachedColumn[] | undefined> {
     const startedAt = Date.now();
     try {
       const columns: ColumnInfo[] = await this.metadata.columns({
@@ -378,12 +489,12 @@ export class MetadataCache {
         remarks: column.remarks,
       }));
     } catch (error) {
-      // The empty answer is remembered by the caller like any other - a name the driver cannot describe is
-      // not worth asking about again on the next keystroke - and this line says why it is empty.
+      // Undefined rather than an empty list: a failed read is not a table without columns, and the
+      // caller must not remember it as one. This line says what the reason was when it is retried.
       log.debug(
         t("Could not load columns of '{0}' after {1} ms: {2}", name.table, Date.now() - startedAt, String(error)),
       );
-      return [];
+      return undefined;
     }
   }
 

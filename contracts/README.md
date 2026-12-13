@@ -5,7 +5,7 @@
 | 文件 | 消费者 | 现状 |
 |---|---|---|
 | `bridge.json` | [src/bridge/protocol.ts](../src/bridge/protocol.ts)、`bridge/.../rpc/Protocol.java`、[scripts/smoke-test.mjs](../scripts/smoke-test.mjs) | 三处手抄，CI 已校验一致 |
-| `analyzer.json` | 未来的 `AnalyzerClient`（TS）与 `sql-analyzer --mode serve`（Go） | 尚无实现，先把 [docs/sql-analyzer.md](../docs/sql-analyzer.md) 的协议固定下来 |
+| `analyzer.json` | [src/analyzer/protocol.ts](../src/analyzer/protocol.ts)、`sql-analyzer --mode serve`（Go） | 两侧手抄，CI 已校验一致；`docs/sql-analyzer.md` 另由检查器对拍 |
 
 ## 为什么是"校验"而不是"生成"
 
@@ -32,6 +32,7 @@
 | 来源 | 检查 |
 |---|---|
 | `src/bridge/protocol.ts` | `Methods` / `Events` / `ErrorCodes` 的值集合；`schemas` 里的接口是否存在 |
+| `src/analyzer/protocol.ts` | `Methods` / `Events` / `ErrorCodes` 的值集合（与 `analyzer.json` 对拍） |
 | `bridge/.../rpc/Protocol.java` | `SYSTEM_*/DRIVER_*/CONNECTION_*/METADATA_*/QUERY_*/HEALTH_*/EVENT_*/ERROR_*` 常量集合与重复值 |
 | `bridge/.../handler/*.java` | 每个方法都有 `register()`，且没有注册契约外的方法 |
 | `scripts/smoke-test.mjs` | 它 `.call('…')` 的每个方法都在契约里（子集，不是全集） |

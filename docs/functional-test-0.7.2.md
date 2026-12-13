@@ -2,7 +2,7 @@
 
 > 被测版本：`build/open-dbclient-0.7.2.vsix`（380 KiB / 23 文件）
 > 测试日期：2026-12-13 ｜ 测试人：自动化（扩展宿主内用例 + CDP 截图）
-> 前置：[整改报告](remediation-0.7.2.md) ｜ [审计报告](code-audit-0.7.2.md)
+> 用例清单：[functional-test-cases.md](functional-test-cases.md) ｜ [整改报告](remediation-0.7.2.md) ｜ [审计报告](code-audit-0.7.2.md)
 
 ## 一、测试环境
 
@@ -12,8 +12,8 @@
 | 宿主 | VSCodium **1.143.17232**（`D:\VSCodium`） |
 | JDK | Temurin **17.0.21.1+2**（便携版，供 Java 桥使用） |
 | Node | 24.15.0 |
-| JDBC 驱动 | sqlite-jdbc 3.47.1.0 + slf4j-api 2.0.16（`C:\Repos\.tools\drivers`） |
-| 数据库 | 真实 SQLite 文件 `.build/integration/itest.db` |
+| JDBC 驱动 | sqlite-jdbc 3.47.1.0、H2 2.2.224、slf4j-api 2.0.16（`C:\Repos\.tools\drivers`） |
+| 数据库 | 真实 SQLite 文件 `.build/integration/itest.db`；H2 文件库 `.build/integration/h2demo`（用于列注释） |
 | 扩展 | 通过 `codium --install-extension` 安装到隔离 profile `.build/codium-ext` |
 | 窗口 | 1500×950（截图视口） |
 
@@ -43,7 +43,7 @@ flowchart LR
   B -->|JDBC| D[(itest.db)]
   S -->|shot 请求文件| C[CDP 截图进程]
   C -->|Page.captureScreenshot| V
-  C --> P9[9 张 PNG]
+  C --> P9[10 张 PNG]
 ```
 
 - 用例在**扩展宿主内**执行，只调用用户能触发的入口（贡献命令、编辑器、树节点参数），不直接调用扩展内部函数。
@@ -64,7 +64,7 @@ npm run test:integration -- --installed --screenshots --drivers C:\Repos\.tools\
 | # | 功能 | 断言 | 结果 | 截图 |
 |---|---|---|---|---|
 | 1 | 扩展装载 | 扩展被识别并激活 | ✅ | — |
-| 2 | 命令注册 | 清单中 **38** 条命令全部有 handler | ✅ | — |
+| 2 | 命令注册 | 清单中 **39** 条命令全部有 handler | ✅ | — |
 | 3 | 工作区 / SQL 文件 | 工作区打开；`test.sql` 识别为 SQL | ✅ | [01](#31-sql-文件与-run-按钮) |
 | 4 | 查询执行 | `Ctrl+Enter` 路径执行成功，结果面板标题带连接名 | ✅ | [02](#32-结果网格) |
 | 5 | 结果分页/状态 | 面板显示 `Rows 1–3 of 3`，状态栏 `3 row(s) 4 column(s)` | ✅ | [02](#32-结果网格) |
@@ -75,8 +75,10 @@ npm run test:integration -- --installed --screenshots --drivers C:\Repos\.tools\
 | 10 | 补全 | `SELECT * FROM it` 提示 `items`（表/视图） | ✅ | [07](#37-补全) |
 | 11 | 脚本变量 | 面板列出 `${WHO}` 并提供输入 | ✅ | [08](#38-脚本变量) |
 | 12 | 连接树 + 历史 | 连接节点与刚执行的查询出现在树/历史中 | ✅ | [09](#39-连接树与查询历史) |
+| 13 | 字段补全（带注释） | H2 列提示同时显示列名、表 `CUSTOMERS`、注释 `客户编号`（label/detail/documentation 均有） | ✅ | [10](#310-字段补全注释与表名) |
+| 14 | 注释自动补全（可选） | `intellisense.commentOnCompletion` 开启时，接受补全追加 `/* 客户编号 */` | ✅ | [10](#310-字段补全注释与表名) |
 
-扩展宿主内共 **13 项断言全部通过**（12 个功能点 + "新查询编辑器处于激活状态"）。
+扩展宿主内共 **20 项断言全部通过**（14 个功能点 + 补全注释的 6 项细分断言）。
 
 ## 四、截图与步骤
 
@@ -139,6 +141,28 @@ npm run test:integration -- --installed --screenshots --drivers C:\Repos\.tools\
 
 ![连接树](images/functional/09-connections-tree.png)
 
+### 3.10 字段补全：注释与表名
+
+SQLite 没有列注释，所以这一项用 H2 fixture：`CUSTOMERS` 的列通过 `COMMENT ON COLUMN` 写入注释。
+输入 `WHERE c.CUSTOMER_ID` 后，建议项一行内同时给出列名 `CUSTOMER_ID`、表路径 `CUSTOMERS · c`
+和注释 `客户编号`；同一个注释也出现在详情面板（documentation）。
+
+开启 `open-dbclient.intellisense.commentOnCompletion`（默认关闭）后，接受该补全会追加
+`/* 客户编号 */`；测试直接调用补全项绑定的命令，断言文档末尾确实出现该块注释。
+
+![字段补全带注释](images/functional/10-completion-comments.png)
+
+### 3.11 脚本格式化：现状与接入点
+
+扩展目前**没有**本地格式化器。项目刻意不在 TypeScript 里做 SQL 语义，而 `antlr4-sql-go` 侧的
+`unisql-render` 正是负责渲染/格式化的包；本轮把 `analyzer.format` 写进了
+[contracts/analyzer.json](../contracts/analyzer.json) 与
+[docs/sql-analyzer.md](sql-analyzer.md)（参数 `text/dialect/indent`，返回 `text`），
+`check-contracts` 会保证文档与契约不漂移。
+
+等 analyzer 进程接入后，VS Code 侧的 `DocumentFormattingEditProvider` 只需把这个方法的结果替换回
+文档；在那之前不提供半成品格式化，避免 TS 与 Go 两份实现互相打架。
+
 ## 五、补充验证（本次改动集的完整证据链）
 
 | 检查 | 结果 |
@@ -147,7 +171,7 @@ npm run test:integration -- --installed --screenshots --drivers C:\Repos\.tools\
 | `node scripts/smoke-test.mjs <drivers>`（真实桥 + 真实 SQLite） | ✅ **131/131**，含 CSV/JSON/INSERT/XLSX 导出、已存结果导出、并发分页 |
 | 契约对拍 `npm run contracts` | ✅ **18/18** |
 | VSIX 打包 | ✅ `build/open-dbclient-0.7.2.vsix`（23 文件） |
-| 本报告截图 | ✅ 9 张，均来自同一次 `--installed --screenshots` 运行 |
+| 本报告截图 | ✅ 10 张，均来自同一次 `--installed --screenshots` 运行 |
 
 ## 六、观察与未覆盖
 
@@ -162,5 +186,5 @@ npm run test:integration -- --installed --screenshots --drivers C:\Repos\.tools\
 ## 七、结论
 
 安装版 VSIX 在 VSCodium 1.143 上完成了连接、查询、分页、DDL、列清单、健康、补全、变量、
-树/历史与 New Query 的端到端功能验证，13 项断言全过；截图与断言一一对应。结合 127 项 Java、
+树/历史、New Query、带注释的字段补全与注释自动插入的端到端功能验证，20 项断言全过；截图与断言一一对应。结合 127 项 Java、
 261 项 TS、18 项契约与 131 项协议级检查，本轮整改未发现阻塞发布的回归。

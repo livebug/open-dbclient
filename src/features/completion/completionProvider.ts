@@ -5,6 +5,11 @@ import type { ConnectionService } from '../../service/ConnectionService';
 import type { SqlEditorBinding } from '../../service/SqlEditorBinding';
 import type { MetadataCache, CachedColumn, CachedTables } from './metadataCache';
 import { analyzeSqlContext, type SqlContext } from './sqlContext';
+import {
+  formatCompletionComment,
+  inlineComment,
+  INSERT_COMPLETION_COMMENT,
+} from './completionComment';
 import { t } from '../../util/i18n';
 
 /**
@@ -45,6 +50,12 @@ export class SqlCompletionProvider implements vscode.CompletionItemProvider, vsc
         // A dot must be a trigger: after `u.` the user expects columns immediately, and waiting for
         // another keystroke would leave the list empty at the moment it is most useful.
         '.',
+      ),
+      // Attached to the completion item rather than done with an additional edit: VS Code runs it
+      // after the label has been inserted, so the comment lands after the finished identifier and
+      // not in the middle of it.
+      vscode.commands.registerCommand(INSERT_COMPLETION_COMMENT, (remark: string) =>
+        this.insertComment(remark),
       ),
     );
   }
@@ -257,14 +268,57 @@ export class SqlCompletionProvider implements vscode.CompletionItemProvider, vsc
     // the table name when the statement used an alias would produce SQL the database rejects.
     const label = qualify ? `${qualifier}.${column.name}` : column.name;
 
-    const item = new vscode.CompletionItem(label, vscode.CompletionItemKind.Field);
+    const comment = inlineComment(column.remarks);
+    const item = new vscode.CompletionItem(
+      {
+        label,
+        // The table travels with the label so it is visible in the list itself, not only in the
+        // documentation pane: with a join open, "which table is this column from" is the question the
+        // list has to answer before the item is picked.
+        detail: ` ${path}`,
+        ...(comment ? { description: comment } : {}),
+      },
+      vscode.CompletionItemKind.Field,
+    );
     item.range = range;
     // The table comes first and the type after it: with two tables in a join, the table is what the
     // user needs to see to pick between two columns of the same name.
     item.detail = `${path} · ${column.displayType}`;
     item.sortText = `0${column.name}`;
     item.documentation = new vscode.MarkdownString(columnDocumentation(column, path));
+
+    if (
+      comment &&
+      vscode.workspace
+        .getConfiguration()
+        .get<boolean>(Config.intellisenseCommentOnCompletion, false)
+    ) {
+      item.command = {
+        command: INSERT_COMPLETION_COMMENT,
+        title: t('Insert comment'),
+        arguments: [column.remarks],
+      };
+    }
     return item;
+  }
+
+  /**
+   * Appends the column's remark as a block comment after the accepted completion.
+   *
+   * Runs as the completion item's command, i.e. after the identifier is already in the document, and
+   * only while a SQL editor is focused. A missing or blank remark does nothing rather than inserting
+   * an empty comment.
+   */
+  private async insertComment(remark: string): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.languageId !== 'sql') {
+      return;
+    }
+    const comment = formatCompletionComment(remark);
+    if (!comment) {
+      return;
+    }
+    await editor.edit((builder) => builder.insert(editor.selection.active, ` ${comment}`));
   }
 
   /** Maps the statement's table references onto the tables whose columns should be offered. */

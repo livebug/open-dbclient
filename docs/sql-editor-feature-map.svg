@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1120" viewBox="0 0 1240 1120" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+  <rect x="0" y="0" width="1240" height="1120" fill="#fbfcfe"/>
+
+  <text x="40" y="46" font-size="24" font-weight="700" fill="#1f2937">SQL 编辑开发 · 功能地图</text>
+  <text x="40" y="72" font-size="13" fill="#6b7280">open-dbclient 0.7.2 · 6 组已实现 + 1 组已设计未实现 · 依据 README 与 src/ 代码</text>
+
+  <g>
+    <rect x="1000" y="30" width="26" height="14" rx="3" fill="#ffffff" stroke="#2f6feb" stroke-width="2"/>
+    <text x="1034" y="42" font-size="12" fill="#4b5563">已实现</text>
+    <rect x="1000" y="54" width="26" height="14" rx="3" fill="#ffffff" stroke="#8a5cf6" stroke-width="2" stroke-dasharray="4 3"/>
+    <text x="1034" y="66" font-size="12" fill="#4b5563">已设计 · 未实现</text>
+  </g>
+
+  <!-- row 1 -->
+  <g>
+    <rect x="40" y="100" width="560" height="260" rx="12" fill="#ffffff" stroke="#dde2ea"/>
+    <circle cx="68" cy="130" r="11" fill="#eaf1ff"/>
+    <text x="68" y="134" font-size="12" font-weight="700" fill="#2f6feb" text-anchor="middle">1</text>
+    <text x="90" y="135" font-size="16" font-weight="700" fill="#1f2937">编辑入口与绑定</text>
+    <line x1="60" y1="152" x2="580" y2="152" stroke="#eef1f5"/>
+
+    <circle cx="62" cy="170" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="174" font-size="12.5" fill="#374151">New Query：预填 -- @connection 指令与 SELECT 1;</text>
+    <circle cx="62" cy="194" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="198" font-size="12.5" fill="#374151">状态栏显示当前连接名，点击即可换绑</text>
+    <circle cx="62" cy="218" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="222" font-size="12.5" fill="#374151">文件内 -- @connection: 名字，随文件走、可提交</text>
+    <circle cx="62" cy="242" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="246" font-size="12.5" fill="#374151">保存成纯文本后自动恢复 sql 语言与补全</text>
+    <circle cx="62" cy="266" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="270" font-size="12.5" fill="#374151">每条语句上方 Run CodeLens，点哪条跑哪条</text>
+    <circle cx="62" cy="290" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="294" font-size="12.5" fill="#374151">右键菜单：Run / Run All / Cancel Running Query</text>
+    <circle cx="62" cy="314" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="318" font-size="12.5" fill="#374151">绑定状态写入上下文键，驱动快捷键的 when 条件</text>
+  </g>
+
+  <g>
+    <rect x="640" y="100" width="560" height="260" rx="12" fill="#ffffff" stroke="#dde2ea"/>
+    <circle cx="668" cy="130" r="11" fill="#eaf1ff"/>
+    <text x="668" y="134" font-size="12" font-weight="700" fill="#2f6feb" text-anchor="middle">2</text>
+    <text x="690" y="135" font-size="16" font-weight="700" fill="#1f2937">书写辅助 · 补全</text>
+    <line x1="660" y1="152" x2="1180" y2="152" stroke="#eef1f5"/>
+
+    <circle cx="662" cy="170" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="174" font-size="12.5" fill="#374151">表名：FROM / JOIN / INTO / UPDATE / USING / TABLE 之后</text>
+    <circle cx="662" cy="194" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="198" font-size="12.5" fill="#374151">限定名：public.| 列出该 schema 下的表</text>
+    <circle cx="662" cy="218" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="222" font-size="12.5" fill="#374151">列名：u.| 或 users.| 按别名 / 表名限定</text>
+    <circle cx="662" cy="242" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="246" font-size="12.5" fill="#374151">SELECT 之后也补列（向前读取同一语句的 FROM）</text>
+    <circle cx="662" cy="266" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="270" font-size="12.5" fill="#374151">列注释（中文名）与主键标记写入补全文档</text>
+    <circle cx="662" cy="290" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="294" font-size="12.5" fill="#374151">关键字与函数补全；片段 sel/ins/upd/del/joi/cre/wit</text>
+    <circle cx="662" cy="314" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="318" font-size="12.5" fill="#374151">补全在扩展进程内完成，一次按键不走 IPC</text>
+    <circle cx="662" cy="338" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="342" font-size="12.5" fill="#374151">冷缓存最多等 1s；过期先给旧列表；表名按 schema 分批预取</text>
+  </g>
+
+  <!-- row 2 -->
+  <g>
+    <rect x="40" y="380" width="560" height="260" rx="12" fill="#ffffff" stroke="#dde2ea"/>
+    <circle cx="68" cy="410" r="11" fill="#eaf1ff"/>
+    <text x="68" y="414" font-size="12" font-weight="700" fill="#2f6feb" text-anchor="middle">3</text>
+    <text x="90" y="415" font-size="16" font-weight="700" fill="#1f2937">执行控制</text>
+    <line x1="60" y1="432" x2="580" y2="432" stroke="#eef1f5"/>
+
+    <circle cx="62" cy="450" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="454" font-size="12.5" fill="#374151">Ctrl+Enter：选中 &gt; 光标所在单条 &gt; 整个文件</text>
+    <circle cx="62" cy="474" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="478" font-size="12.5" fill="#374151">Ctrl+Shift+Enter：全脚本逐条执行，多于一条先确认</text>
+    <circle cx="62" cy="498" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="502" font-size="12.5" fill="#374151">语句切分：字符串、引号标识符、嵌套块注释、$$ 美元引用</text>
+    <circle cx="62" cy="522" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="526" font-size="12.5" fill="#374151">破坏性确认：DROP / TRUNCATE / 无 WHERE 的 UPDATE、DELETE</text>
+    <circle cx="62" cy="546" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="550" font-size="12.5" fill="#374151">取消：DB Client: Cancel Running Query，真的打到数据库</text>
+    <circle cx="62" cy="570" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="574" font-size="12.5" fill="#374151">单次最多 100000 行，超出标记为截断</text>
+    <circle cx="62" cy="594" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="598" font-size="12.5" fill="#374151">执行 DDL 后自动失效表列表与补全缓存</text>
+    <circle cx="62" cy="618" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="622" font-size="12.5" fill="#374151">树里 Select Top 200：标准 SELECT * + maxRows，不写方言</text>
+  </g>
+
+  <g>
+    <rect x="640" y="380" width="560" height="260" rx="12" fill="#ffffff" stroke="#dde2ea"/>
+    <circle cx="668" cy="410" r="11" fill="#eaf1ff"/>
+    <text x="668" y="414" font-size="12" font-weight="700" fill="#2f6feb" text-anchor="middle">4</text>
+    <text x="690" y="415" font-size="16" font-weight="700" fill="#1f2937">脚本参数</text>
+    <line x1="660" y1="432" x2="1180" y2="432" stroke="#eef1f5"/>
+
+    <circle cx="662" cy="450" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="454" font-size="12.5" fill="#374151">${NAME} 占位符，匹配正则可配置（需一个捕获组）</text>
+    <circle cx="662" cy="474" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="478" font-size="12.5" fill="#374151">底部面板固定页签「SQL 脚本变量」，不抢编辑器</text>
+    <circle cx="662" cy="498" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="502" font-size="12.5" fill="#374151">变量值按工作区保存，同一个名字跨脚本含义一致</text>
+    <circle cx="662" cy="522" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="526" font-size="12.5" fill="#374151">有任何一个变量没填，拒绝执行并跳转定位</text>
+    <circle cx="662" cy="546" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="550" font-size="12.5" fill="#374151">替换只发生在执行前；历史与日志保留占位符原文</text>
+    <circle cx="662" cy="570" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="574" font-size="12.5" fill="#374151">占位符集合变化才重绘（400ms 防抖），输入不丢焦点</text>
+    <circle cx="662" cy="594" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="598" font-size="12.5" fill="#374151">状态栏「N 个变量」与页签徽标双重入口</text>
+  </g>
+
+  <!-- row 3 -->
+  <g>
+    <rect x="40" y="660" width="560" height="260" rx="12" fill="#ffffff" stroke="#dde2ea"/>
+    <circle cx="68" cy="690" r="11" fill="#eaf1ff"/>
+    <text x="68" y="694" font-size="12" font-weight="700" fill="#2f6feb" text-anchor="middle">5</text>
+    <text x="90" y="695" font-size="16" font-weight="700" fill="#1f2937">结果与写回</text>
+    <line x1="60" y1="712" x2="580" y2="712" stroke="#eef1f5"/>
+
+    <circle cx="62" cy="730" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="734" font-size="12.5" fill="#374151">结果开在同一区域的多页签；分页 + 虚拟滚动</text>
+    <circle cx="62" cy="754" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="758" font-size="12.5" fill="#374151">双击编辑：Enter 提交 / Tab 下一列 / Esc 放弃 / Ctrl+Delete 置 NULL</text>
+    <circle cx="62" cy="778" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="782" font-size="12.5" fill="#374151">修改只留在界面，标出改动格与「N 处修改」</text>
+    <circle cx="62" cy="802" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="806" font-size="12.5" fill="#374151">Discard edits 一次放弃；Shift 扩选、Ctrl+C 按 TSV 复制</text>
+    <circle cx="62" cy="826" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="830" font-size="12.5" fill="#374151">右键 Copy as INSERT / UPDATE / DELETE / SELECT COUNT(*)</text>
+    <circle cx="62" cy="850" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="854" font-size="12.5" fill="#374151">定位列默认主键；没有主键时问一次并按表记住</text>
+    <circle cx="62" cy="874" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="878" font-size="12.5" fill="#374151">生成的 SQL 只复制到剪贴板 + 打开 .changes.sql，不执行</text>
+    <circle cx="62" cy="898" r="2.6" fill="#2f6feb"/>
+    <text x="74" y="902" font-size="12.5" fill="#374151">截断值、二进制、数组给警告；定位值不可靠整行跳过</text>
+  </g>
+
+  <g>
+    <rect x="640" y="660" width="560" height="260" rx="12" fill="#ffffff" stroke="#dde2ea"/>
+    <circle cx="668" cy="690" r="11" fill="#eaf1ff"/>
+    <text x="668" y="694" font-size="12" font-weight="700" fill="#2f6feb" text-anchor="middle">6</text>
+    <text x="690" y="695" font-size="16" font-weight="700" fill="#1f2937">追溯与反馈</text>
+    <line x1="660" y1="712" x2="1180" y2="712" stroke="#eef1f5"/>
+
+    <circle cx="662" cy="730" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="734" font-size="12.5" fill="#374151">输出通道逐条记录：连接名 + 折叠单行的 SQL + 耗时/行数</text>
+    <circle cx="662" cy="754" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="758" font-size="12.5" fill="#374151">Query History：最近 500 条，可插回编辑器、删除、清空</text>
+    <circle cx="662" cy="778" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="782" font-size="12.5" fill="#374151">健康报告：元数据调用次数/耗时 Top 20、近期 20 条语句</text>
+    <circle cx="662" cy="802" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="806" font-size="12.5" fill="#374151">元数据规则命中时记录规则名与填好占位符的 SQL</text>
+    <circle cx="662" cy="826" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="830" font-size="12.5" fill="#374151">日志跟随界面语言（桥原生行与协议调试行除外）</text>
+    <circle cx="662" cy="850" r="2.6" fill="#2f6feb"/>
+    <text x="674" y="854" font-size="12.5" fill="#374151">补全没有表列表时留一行原因，不静默退化成只有关键字</text>
+  </g>
+
+  <!-- planned -->
+  <g>
+    <rect x="40" y="940" width="1160" height="150" rx="12" fill="#faf8ff" stroke="#8a5cf6" stroke-width="2" stroke-dasharray="7 5"/>
+    <circle cx="68" cy="970" r="11" fill="#efe9ff"/>
+    <text x="68" y="974" font-size="12" font-weight="700" fill="#8a5cf6" text-anchor="middle">7</text>
+    <text x="90" y="975" font-size="16" font-weight="700" fill="#1f2937">语义分析 · Go analyzer（已设计，客户端未实现）</text>
+    <line x1="60" y1="992" x2="1180" y2="992" stroke="#ece6fb"/>
+
+    <circle cx="62" cy="1012" r="2.6" fill="#8a5cf6"/>
+    <text x="74" y="1016" font-size="12.5" fill="#374151">诊断：analyzer.analyze → Problems 红点；方言未定则零诊断</text>
+    <circle cx="62" cy="1036" r="2.6" fill="#8a5cf6"/>
+    <text x="74" y="1040" font-size="12.5" fill="#374151">作用域：CTE / 子查询 / 派生表 → 精确列补全</text>
+    <circle cx="62" cy="1060" r="2.6" fill="#8a5cf6"/>
+    <text x="74" y="1064" font-size="12.5" fill="#374151">写回校验：analyzer.validate，生成 SQL 复制前先验</text>
+
+    <circle cx="632" cy="1012" r="2.6" fill="#8a5cf6"/>
+    <text x="644" y="1016" font-size="12.5" fill="#374151">血缘：字段级 lineage、trace / impact、仓库级 repoScan</text>
+    <circle cx="632" cy="1036" r="2.6" fill="#8a5cf6"/>
+    <text x="644" y="1040" font-size="12.5" fill="#374151">切分：与 TS 扫描器影子对拍 100% 后再切主路径</text>
+    <circle cx="632" cy="1060" r="2.6" fill="#8a5cf6"/>
+    <text x="644" y="1064" font-size="12.5" fill="#374151">交付：二进制随 VSIX 离线可用；analyzer 缺失即降级</text>
+  </g>
+
+  <text x="40" y="1108" font-size="11.5" fill="#9ca3af">实线分组 = 0.7.2 已实现；虚线分组 = docs/sql-analyzer.md 设计，contracts/analyzer.json 已固定协议字段。</text>
+</svg>

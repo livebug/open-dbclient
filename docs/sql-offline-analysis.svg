@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1150" viewBox="0 0 1240 1150" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+  <rect x="0" y="0" width="1240" height="1150" fill="#fbfcfe"/>
+
+  <text x="40" y="46" font-size="24" font-weight="700" fill="#1f2937">离线优先的 SQL 编辑 · 设计</text>
+  <text x="40" y="72" font-size="13" fill="#6b7280">不连库也能分析脚本 · 补全本脚本临时表与字段 · 元数据本地缓存</text>
+
+  <!-- panel A -->
+  <text x="60" y="118" font-size="16" font-weight="700" fill="#1f2937">① 候选来源与固定优先级 · 全部在扩展进程内，按键不产生 IPC</text>
+
+  <g>
+    <rect x="60" y="140" width="1160" height="62" rx="10" fill="#ffffff" stroke="#bcd3f7"/>
+    <circle cx="88" cy="171" r="11" fill="#eaf1ff"/>
+    <text x="88" y="175" font-size="12" font-weight="700" fill="#2f6feb" text-anchor="middle">1</text>
+    <text x="110" y="166" font-size="14.5" font-weight="700" fill="#1f2937">脚本符号表（新增） · 纯文本扫描</text>
+    <text x="110" y="188" font-size="12" fill="#4b5563">CTE 链 / CREATE TEMP TABLE / CREATE TABLE AS SELECT / SELECT INTO / 派生表 / 别名</text>
+    <text x="1200" y="175" font-size="11.5" fill="#2f6feb" text-anchor="end">命中即返回</text>
+  </g>
+
+  <g>
+    <rect x="60" y="232" width="1160" height="62" rx="10" fill="#ffffff" stroke="#bcd3f7"/>
+    <circle cx="88" cy="263" r="11" fill="#eaf1ff"/>
+    <text x="88" y="267" font-size="12" font-weight="700" fill="#2f6feb" text-anchor="middle">2</text>
+    <text x="110" y="258" font-size="14.5" font-weight="700" fill="#1f2937">本地元数据缓存（新增） · globalStorage 快照</text>
+    <text x="110" y="280" font-size="12" fill="#4b5563">表清单全量 + 列按表懒存（LRU）+ 注释可选；连接指纹不符即不命中</text>
+    <text x="1200" y="267" font-size="11.5" fill="#2f6feb" text-anchor="end">命中即返回</text>
+  </g>
+
+  <g>
+    <rect x="60" y="324" width="1160" height="62" rx="10" fill="#ffffff" stroke="#dde2ea"/>
+    <circle cx="88" cy="355" r="11" fill="#f1f3f6"/>
+    <text x="88" y="359" font-size="12" font-weight="700" fill="#6b7280" text-anchor="middle">3</text>
+    <text x="110" y="350" font-size="14.5" font-weight="700" fill="#1f2937">在线元数据（现有） · Java 桥 / JDBC</text>
+    <text x="110" y="372" font-size="12" fill="#4b5563">仅在已连接时；失败不阻塞，回落 ② 并标注「缓存于 …」</text>
+    <text x="1200" y="359" font-size="11.5" fill="#6b7280" text-anchor="end">命中即返回</text>
+  </g>
+
+  <g>
+    <rect x="60" y="416" width="1160" height="62" rx="10" fill="#fafafa" stroke="#dde2ea"/>
+    <circle cx="88" cy="447" r="11" fill="#f1f3f6"/>
+    <text x="88" y="451" font-size="12" font-weight="700" fill="#6b7280" text-anchor="middle">4</text>
+    <text x="110" y="442" font-size="14.5" font-weight="700" fill="#1f2937">关键字与片段（现有兜底）</text>
+    <text x="110" y="464" font-size="12" fill="#4b5563">没有 ①②③ 也能继续写：SELECT / FROM / JOIN … 与 sel/ins/upd/del/joi/cre/wit</text>
+    <text x="1200" y="451" font-size="11.5" fill="#6b7280" text-anchor="end">永远可用</text>
+  </g>
+
+  <text x="580" y="221" font-size="11.5" fill="#9ca3af">未命中 ↓</text>
+  <text x="580" y="313" font-size="11.5" fill="#9ca3af">未命中 ↓</text>
+  <text x="580" y="405" font-size="11.5" fill="#9ca3af">未命中 ↓</text>
+
+  <!-- panel B -->
+  <text x="60" y="516" font-size="16" font-weight="700" fill="#1f2937">② 离线能力矩阵 · 同一套补全，按环境降级</text>
+
+  <g font-size="12">
+    <rect x="60" y="532" width="300" height="34" fill="#f3f6fb"/>
+    <rect x="360" y="532" width="215" height="34" fill="#f3f6fb"/>
+    <rect x="575" y="532" width="215" height="34" fill="#f3f6fb"/>
+    <rect x="790" y="532" width="215" height="34" fill="#f3f6fb"/>
+    <rect x="1005" y="532" width="215" height="34" fill="#f3f6fb"/>
+    <text x="76" y="554" font-size="12.5" font-weight="700" fill="#374151">环境</text>
+    <text x="376" y="554" font-size="12.5" font-weight="700" fill="#374151">本脚本符号</text>
+    <text x="591" y="554" font-size="12.5" font-weight="700" fill="#374151">真实表 / 列</text>
+    <text x="806" y="554" font-size="12.5" font-weight="700" fill="#374151">诊断</text>
+    <text x="1021" y="554" font-size="12.5" font-weight="700" fill="#374151">血缘</text>
+
+    <rect x="60" y="566" width="1160" height="38" fill="#ffffff"/>
+    <rect x="60" y="604" width="1160" height="38" fill="#fbfcfe"/>
+    <rect x="60" y="642" width="1160" height="38" fill="#ffffff"/>
+    <rect x="60" y="680" width="1160" height="38" fill="#fbfcfe"/>
+    <rect x="60" y="718" width="1160" height="38" fill="#ffffff"/>
+    <rect x="60" y="756" width="1160" height="38" fill="#fbfcfe"/>
+
+    <text x="76" y="590" font-size="12" fill="#374151">在线（桥就绪）</text>
+    <text x="376" y="590" font-size="12" fill="#15803d">可用</text>
+    <text x="591" y="590" font-size="12" fill="#15803d">实时</text>
+    <text x="806" y="590" font-size="12" fill="#15803d">可用 *</text>
+    <text x="1021" y="590" font-size="12" fill="#15803d">可用 *</text>
+
+    <text x="76" y="628" font-size="12" fill="#374151">已连接但库不可达</text>
+    <text x="376" y="628" font-size="12" fill="#15803d">可用</text>
+    <text x="591" y="628" font-size="12" fill="#b45309">上次缓存</text>
+    <text x="806" y="628" font-size="12" fill="#9ca3af">关闭</text>
+    <text x="1021" y="628" font-size="12" fill="#9ca3af">关闭</text>
+
+    <text x="76" y="666" font-size="12" fill="#374151">未连接、有缓存</text>
+    <text x="376" y="666" font-size="12" fill="#15803d">可用</text>
+    <text x="591" y="666" font-size="12" fill="#b45309">上次缓存</text>
+    <text x="806" y="666" font-size="12" fill="#9ca3af">关闭</text>
+    <text x="1021" y="666" font-size="12" fill="#9ca3af">关闭</text>
+
+    <text x="76" y="704" font-size="12" fill="#374151">全新环境、无缓存</text>
+    <text x="376" y="704" font-size="12" fill="#15803d">可用</text>
+    <text x="591" y="704" font-size="12" fill="#b91c1c">不可用</text>
+    <text x="806" y="704" font-size="12" fill="#9ca3af">关闭</text>
+    <text x="1021" y="704" font-size="12" fill="#9ca3af">关闭</text>
+
+    <text x="76" y="742" font-size="12" fill="#374151">analyzer 缺失</text>
+    <text x="376" y="742" font-size="12" fill="#15803d">可用</text>
+    <text x="591" y="742" font-size="12" fill="#b45309">同上</text>
+    <text x="806" y="742" font-size="12" fill="#9ca3af">关闭（不假装）</text>
+    <text x="1021" y="742" font-size="12" fill="#9ca3af">关闭</text>
+
+    <text x="76" y="780" font-size="12" fill="#374151">analyzer 就绪（离线）</text>
+    <text x="376" y="780" font-size="12" fill="#15803d">可用</text>
+    <text x="591" y="780" font-size="12" fill="#b45309">缓存</text>
+    <text x="806" y="780" font-size="12" fill="#15803d">可用 *</text>
+    <text x="1021" y="780" font-size="12" fill="#15803d">可用 *</text>
+  </g>
+
+  <text x="60" y="816" font-size="11.5" fill="#9ca3af">* 需要 analyzer 二进制随 VSIX 分发、方言已确定；「关闭」= 不产生红点、也不弹错误。</text>
+
+  <!-- panel C -->
+  <text x="60" y="852" font-size="16" font-weight="700" fill="#1f2937">③ 缓存落盘 · 一个连接一份快照，原子写、按容量 LRU 淘汰</text>
+
+  <rect x="60" y="868" width="500" height="214" rx="10" fill="#ffffff" stroke="#dde2ea"/>
+  <text x="80" y="894" font-size="12.5" font-weight="700" fill="#374151">目录（globalStorage 下）</text>
+  <g font-family="Cascadia Mono, Consolas, monospace" font-size="11.5" fill="#4b5563">
+    <text x="80" y="922">globalStorage/open-dbclient.open-dbclient/</text>
+    <text x="80" y="946">├─ connections.json          现有</text>
+    <text x="80" y="970">├─ drivers/                  现有</text>
+    <text x="80" y="994">└─ metadata-cache/           新增</text>
+    <text x="80" y="1018">   ├─ index.json            指纹 · lastUsedAt</text>
+    <text x="80" y="1042">   └─ urlHash.json          单连接快照</text>
+  </g>
+
+  <rect x="590" y="868" width="630" height="214" rx="10" fill="#ffffff" stroke="#dde2ea"/>
+  <text x="610" y="894" font-size="12.5" font-weight="700" fill="#374151">快照内容（P1）</text>
+  <g font-family="Cascadia Mono, Consolas, monospace" font-size="11" fill="#4b5563">
+    <text x="610" y="920">{</text>
+    <text x="610" y="938">  "version": 1,</text>
+    <text x="610" y="956">  "connectionName": "生产库只读",</text>
+    <text x="610" y="974">  "fingerprint": "sha256(connectionId|url|driverClass)",</text>
+    <text x="610" y="992">  "updatedAt": "2026-12-13T10:00:00Z",</text>
+    <text x="610" y="1010">  "schemas": ["public", "sales"],</text>
+    <text x="610" y="1028">  "tables": [{ "schema": "public", "name": "orders", "remarks": "订单" }],</text>
+    <text x="610" y="1046">  "columns": { "public.orders": [{ "name": "id", "type": "int8", "pk": true }] }</text>
+    <text x="610" y="1064">}</text>
+  </g>
+
+  <text x="60" y="1120" font-size="11.5" fill="#9ca3af">设计稿 · P0/P1 为纯 TS：不改桥、不改协议、不需要 Go；P2 需 analyzer 二进制随 VSIX 分发。</text>
+</svg>

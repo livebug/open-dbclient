@@ -170,12 +170,15 @@ flowchart LR
 | `catalog.upsert` / `catalog.clear` | C→S | 按 `connectionId` 隔离推送 |
 | `analyzer.analyze` | C→S | 诊断 + scopes + requires + 血缘 |
 | `analyzer.validate` | C→S | 写回 SQL 的语法/方言校验 |
+| `analyzer.split` | C→S | 带 `range` 的语句边界（与 TS 扫描器影子对拍） |
 | `analyzer.lineage` | C→S | 单脚本血缘 |
 | `analyzer.repoScan` | C→S | 仓库级扫描，进度事件 |
 | `analyzer.query` | C→S | upstream / downstream / trace / impact |
+| `analyzer.format` | C→S | 脚本格式化(关键字/缩进),由 render 实现;TS 侧只负责替换文档 |
 | 事件 | S→C | `ready` `log` `progress` `diagnostics` |
 
-错误码沿用桥风格：`PARSE_ERROR` `UNKNOWN_DIALECT` `PROTOCOL_MISMATCH` `TOO_LARGE` `TIMEOUT`。
+错误码沿用桥风格：`PARSE_ERROR` `UNKNOWN_DIALECT` `PROTOCOL_MISMATCH` `TOO_LARGE` `TIMEOUT`
+`UNKNOWN_METHOD` `BAD_REQUEST`（后两个：未知方法 / 缺参数或 JSON 坏帧）。
 
 ---
 

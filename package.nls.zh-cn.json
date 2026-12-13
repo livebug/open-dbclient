@@ -84,6 +84,7 @@
   "config.intellisenseEnabled.description": "为表、视图、模式(schema)、列和关键字启用 SQL 补全。",
   "config.intellisensePrefetchTables.description": "连接后立即在后台预取表名,让第一次补全即时出现。数据库有成千上万张表、连接显得很慢时可以关掉。",
   "config.intellisenseColumnCacheLimit.description": "补全缓存里保留列信息的表数量上限(LRU)。数据库很大时可以调小以减少内存占用。",
+  "config.intellisenseCommentOnCompletion.description": "接受带数据库注释的列补全时,把注释作为 SQL 块注释(/* ... */)一并插入。默认关闭。",
   "config.healthEnabled.description": "采集 JDBC 桥的健康指标(JVM 内存、GC、连接池、结果缓存、查询统计)。",
   "config.healthRefreshInterval.description": "桥推送健康指标的间隔(毫秒)。",
   "config.healthShowStatusBar.description": "在状态栏显示健康摘要。",
@@ -96,5 +97,8 @@
   "config.excelMaxRowsPerSheet.description": "Excel 单个工作表的行数上限;超出部分写入后续工作表。",
   "config.includeHeader.description": "CSV 与 Excel 导出是否包含表头行。",
   "config.useColumnRemarks.description": "驱动上报了列的注释(即该列被赋予的中文名)时,结果网格和导出都用它作为表头;关掉则始终使用物理列名。",
-  "config.logLevel.description": "「DB Client」输出通道与桥进程日志的详细程度。"
+  "config.logLevel.description": "「DB Client」输出通道与桥进程日志的详细程度。",
+  "config.analyzerEnabled.description": "启用随扩展分发的 sql-analyzer 常驻进程:离线语法诊断,以及写回 SQL 复制前的校验。默认关闭——该二进制是可选件,没有它其余功能照常工作。",
+  "config.analyzerPath.description": "sql-analyzer 二进制的路径。留空则使用内置副本(resources/bin/<平台>-<架构>/sql-analyzer)。",
+  "cmd.analyzerPing": "检查 SQL 分析器"
 }

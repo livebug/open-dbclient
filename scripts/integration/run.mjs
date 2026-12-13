@@ -18,9 +18,9 @@
  * git, so a failed run can be inspected afterwards.
  */
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runTests } from '@vscode/test-electron';
 
@@ -29,6 +29,8 @@ const base = join(root, '.build', 'integration');
 const userData = join(base, 'user-data');
 const workspaceDir = join(base, 'ws');
 const databasePath = join(base, 'itest.db');
+/** H2 file database. SQLite has no column comments, so this is the fixture for comment completion. */
+const h2DatabasePath = join(base, 'h2demo');
 const storageDir = join(userData, 'User', 'globalStorage', 'open-dbclient.open-dbclient');
 const driverDir = join(storageDir, 'drivers');
 
@@ -146,6 +148,71 @@ async function createDatabase() {
   db.close();
 }
 
+/**
+ * Creates the H2 fixture whose columns carry comments.
+ *
+ * The JDBC bridge reads `REMARKS` from `DatabaseMetaData.getColumns`, and SQLite reports none. H2
+ * supports `COMMENT ON COLUMN` and returns those comments through JDBC, which is what the completion
+ * hint is supposed to display.
+ *
+ * The schema is applied by a tiny Java initialiser compiled with `-encoding UTF-8` rather than by
+ * `org.h2.tools.RunScript`: the comments are Chinese, and the tool has no charset switch, so the
+ * script would be decoded with the platform charset and arrive as mojibake.
+ *
+ * Returns false when no H2 jar was supplied, so the suite can skip the section.
+ */
+function createH2Database() {
+  const jar = readdirSync(driverSource).find((name) => /^h2-.*\.jar$/i.test(name));
+  if (!jar) {
+    return false;
+  }
+  for (const suffix of ['.mv.db', '.trace.db']) {
+    rmSync(`${h2DatabasePath}${suffix}`, { force: true });
+  }
+
+  const jarPath = join(driverSource, jar);
+  const sourceDir = join(base, 'h2-init');
+  mkdirSync(sourceDir, { recursive: true });
+  const source = join(sourceDir, 'InitH2.java');
+  writeFileSync(
+    source,
+    [
+      'import java.sql.Connection;',
+      'import java.sql.DriverManager;',
+      'import java.sql.Statement;',
+      '',
+      'public final class InitH2 {',
+      '    public static void main(String[] args) throws Exception {',
+      '        try (Connection connection = DriverManager.getConnection(args[0], "sa", "");',
+      '                Statement statement = connection.createStatement()) {',
+      "            statement.execute(\"CREATE TABLE CUSTOMERS (CUSTOMER_ID BIGINT PRIMARY KEY, CUSTOMER_NAME VARCHAR(64) NOT NULL, CITY VARCHAR(32))\");",
+      "            statement.execute(\"COMMENT ON TABLE CUSTOMERS IS '客户主表'\");",
+      "            statement.execute(\"COMMENT ON COLUMN CUSTOMERS.CUSTOMER_ID IS '客户编号'\");",
+      "            statement.execute(\"COMMENT ON COLUMN CUSTOMERS.CUSTOMER_NAME IS '客户名称'\");",
+      "            statement.execute(\"COMMENT ON COLUMN CUSTOMERS.CITY IS '所在城市'\");",
+      "            statement.execute(\"INSERT INTO CUSTOMERS VALUES (1, '张三', '上海'), (2, '李四', '北京')\");",
+      '        }',
+      '    }',
+      '}',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+
+  const javaBinary = join(javaHome, 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
+  const javacBinary = join(javaHome, 'bin', process.platform === 'win32' ? 'javac.exe' : 'javac');
+  execFileSync(
+    javacBinary,
+    ['-encoding', 'UTF-8', '-cp', jarPath, '-d', sourceDir, source],
+    { stdio: 'inherit' },
+  );
+  const url = `jdbc:h2:file:${h2DatabasePath.replace(/\\/g, '/')}`;
+  execFileSync(javaBinary, ['-cp', `${jarPath}${delimiter}${sourceDir}`, 'InitH2', url], {
+    stdio: 'inherit',
+  });
+  return true;
+}
+
 function prepareProfile(jars) {
   rmSync(base, { recursive: true, force: true });
   mkdirSync(driverDir, { recursive: true });
@@ -159,6 +226,7 @@ function prepareProfile(jars) {
   }
 
   const url = `jdbc:sqlite:${databasePath.replace(/\\/g, '/')}`;
+  const h2Url = `jdbc:h2:file:${h2DatabasePath.replace(/\\/g, '/')}`;
   const profiles = {
     version: 1,
     connections: [
@@ -167,6 +235,15 @@ function prepareProfile(jars) {
         name: 'ITest SQLite',
         driverClassName: 'org.sqlite.JDBC',
         url,
+        savePassword: false,
+        poolSize: 1,
+      },
+      {
+        id: 'h2',
+        name: 'ITest H2',
+        driverClassName: 'org.h2.Driver',
+        url: h2Url,
+        user: 'sa',
         savePassword: false,
         poolSize: 1,
       },
@@ -180,6 +257,8 @@ function prepareProfile(jars) {
     JSON.stringify(
       {
         'open-dbclient.logLevel': 'debug',
+        // The comment-completion checks need the opt-in to be on; everything else is unaffected.
+        'open-dbclient.intellisense.commentOnCompletion': true,
         // The seeded workspace sits inside a git checkout, and VSCodium's Git extension would put a
         // modal-looking "repository found" notification in every screenshot.
         'git.openRepositoryInParentFolders': 'never',
@@ -199,6 +278,11 @@ function prepareProfile(jars) {
       'SELECT id, name, blob_col, long_text FROM items ORDER BY id;',
       '',
     ].join('\n'),
+    'utf8',
+  );
+  writeFileSync(
+    join(workspaceDir, 'h2.sql'),
+    ['-- @connection: ITest H2', '', 'SELECT * FROM CUSTOMERS c;', ''].join('\n'),
     'utf8',
   );
   writeFileSync(
@@ -222,10 +306,12 @@ async function main() {
   // written into it.
   prepareProfile(jars);
   await createDatabase();
+  const hasH2 = createH2Database();
 
   console.log(`[integration] VSCodium: ${codium}`);
   console.log(`[integration] profile:  ${join(storageDir, 'connections.json')}`);
   console.log(`[integration] database: ${databasePath}`);
+  console.log(`[integration] comment fixture (H2): ${hasH2 ? 'yes' : 'no (h2 jar not found)'}`);
   console.log(`[integration] drivers:  ${jars.join(', ')}`);
 
   let capture;
@@ -261,6 +347,7 @@ async function main() {
       extensionTestsEnv: {
         DSH_INTEGRATION_BASE: base,
         DSH_INTEGRATION_SHOTS: screenshots ? shotsDir : '',
+        DSH_INTEGRATION_H2: hasH2 ? '1' : '',
         JAVA_HOME: javaHome,
         PATH: `${join(javaHome, 'bin')};${process.env.PATH ?? ''}`,
       },

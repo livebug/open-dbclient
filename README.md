@@ -763,6 +763,7 @@ java -jar bridge.jar --listen 7878 --token "$(cat ~/.opendbclient-token)"
 | `intellisense.enabled` | boolean | `true` | 总开关 |
 | `intellisense.prefetchTables` | boolean | `true` | 连接后后台预取表名 |
 | `intellisense.columnCacheLimit` | number | `500` | 列信息缓存的表数量上限 |
+| `intellisense.commentOnCompletion` | boolean | `false` | 接受列补全时,把列注释作为 `/* … */` 一并插入 |
 
 ### 元数据读取
 

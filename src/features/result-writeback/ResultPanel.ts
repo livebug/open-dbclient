@@ -23,6 +23,8 @@ import {
   type SourceTable,
 } from './statementBuilder';
 import { remapIdentity } from './identity';
+import { dialectForScript, type AnalyzerDialect } from '../../analyzer/dialect';
+import { checkWriteback, type WritebackGate } from '../../sql/validateWriteback';
 import {
   DEFAULT_PAGE_SIZE,
   type GridColumn,
@@ -47,6 +49,14 @@ export interface ResultPanelDependencies {
   readonly metadata: MetadataService;
   /** Where a generated statement is opened for review. */
   readonly virtualDocuments: VirtualDocumentProvider;
+  /**
+   * The syntax check a generated statement passes before it reaches the clipboard.
+   *
+   * Optional, and undefined is the normal case: the analyzer ships disabled, and a window without it
+   * must copy statements exactly as it did before. The gate itself is what decides whether a verdict
+   * can be had; this interface only forwards.
+   */
+  readonly analyzer?: WritebackGate;
 }
 
 /** How a panel was opened, and what to do when the user asks to run it again. */
@@ -442,6 +452,24 @@ export class ResultPanel implements vscode.Disposable {
       return;
     }
 
+    // The last gate before the clipboard. The analyzer reads the generated statement and, when it
+    // reports a syntax error, nothing is copied - a statement that cannot run is worse on the
+    // clipboard than no statement at all. An analyzer that is absent, disabled or slow lets it
+    // through: see src/sql/validateWriteback.ts.
+    const verdict = await checkWriteback({
+      sql: outcome.sql,
+      dialect: this.analyzerDialect(outcome.sql),
+      gate: this.options.analyzer,
+    });
+    if (!verdict.allowed) {
+      log.debug(`The SQL analyzer blocked the generated statement: ${verdict.message ?? 'no message'}`);
+      this.post({
+        type: 'sqlFailed',
+        message: verdict.message ?? t('This result cannot be written back.'),
+      });
+      return;
+    }
+
     const path = `${this.options.key.replace(/[^\w.-]+/g, '_')}.changes`;
     try {
       await this.options.virtualDocuments.show(path, 'sql', outcome.sql);
@@ -660,6 +688,21 @@ export class ResultPanel implements vscode.Disposable {
     return connectionId
       ? this.options.connections.capabilities(connectionId)?.identifierQuoteString
       : undefined;
+  }
+
+  /**
+   * The analyzer dialect for this panel's connection.
+   *
+   * Undefined when the connection is gone or the driver reports a product the analyzer was not built
+   * for. That is the intended answer, not a gap: an unknown dialect means no diagnostics, because
+   * analysing as some default would report syntax the user never wrote.
+   */
+  private analyzerDialect(sql: string): AnalyzerDialect | undefined {
+    const connectionId = this.findConnectionId();
+    const product = connectionId
+      ? this.options.connections.capabilities(connectionId)?.databaseProductName
+      : undefined;
+    return dialectForScript(sql, product);
   }
 
   private async exportCurrent(): Promise<void> {

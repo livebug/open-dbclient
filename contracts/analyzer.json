@@ -12,7 +12,9 @@
     "Go `--mode serve` handler must both implement. scripts/check-contracts.mjs already holds the",
     "document and this file together, so the protocol cannot drift while the two sides are built.",
     "Field names are part of the contract because the payloads are greenfield: unlike the bridge,",
-    "there is no existing TypeScript interface to anchor them to."
+    "there is no existing TypeScript interface to anchor them to.",
+    "analyzer.split returns statements as [{ range }], where range is { start: { line, character }, end: { line, character } }.",
+    "Every position is a 0-based UTF-16 code-unit offset into the text the client sent, exactly like LSP: a surrogate pair counts as two, and a CRLF newline leaves '\\r' out of 'character'."
   ],
   "methods": [
     {
@@ -64,6 +66,12 @@
       "result": ["valid", "diagnostics"]
     },
     {
+      "name": "analyzer.split",
+      "direction": "client->server",
+      "params": ["text", "dialect"],
+      "result": ["statements"]
+    },
+    {
       "name": "analyzer.lineage",
       "direction": "client->server",
       "params": ["text", "dialect", "connectionId"],
@@ -80,6 +88,12 @@
       "direction": "client->server",
       "params": ["kind", "target", "direction"],
       "result": ["nodes", "edges"]
+    },
+    {
+      "name": "analyzer.format",
+      "direction": "client->server",
+      "params": ["text", "dialect", "indent"],
+      "result": ["text"]
     }
   ],
   "events": [
@@ -93,6 +107,8 @@
     { "code": "UNKNOWN_DIALECT", "summary": "the requested dialect is not compiled in" },
     { "code": "PROTOCOL_MISMATCH", "summary": "initialize carried an unsupported protocolVersion" },
     { "code": "TOO_LARGE", "summary": "payload exceeded the analyzer's size limit" },
-    { "code": "TIMEOUT", "summary": "analysis exceeded its deadline" }
+    { "code": "TIMEOUT", "summary": "analysis exceeded its deadline" },
+    { "code": "UNKNOWN_METHOD", "summary": "the request named a method the server does not implement" },
+    { "code": "BAD_REQUEST", "summary": "the request was not valid JSON, had no method, or was missing a required parameter" }
   ]
 }

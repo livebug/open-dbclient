@@ -3,8 +3,8 @@
  * Keeps the hand-written copies of the wire protocols from drifting apart.
  *
  * The bridge protocol is restated in three places - the TypeScript bindings, the Java constants and
- * the end-to-end script - and the analyzer protocol is specified in a document before either side
- * exists. None of those copies is generated, because each one carries something the others cannot
+ * the end-to-end script - and the analyzer protocol in two: the TypeScript client and the design
+ * note. None of those copies is generated, because each one carries something the others cannot
  * (typed payload interfaces, Java Javadoc, real requests). What can be checked is that they name the
  * same things.
  *
@@ -28,6 +28,7 @@ const PATHS = {
   bridgeContract: join(root, 'contracts', 'bridge.json'),
   analyzerContract: join(root, 'contracts', 'analyzer.json'),
   tsProtocol: join(root, 'src', 'bridge', 'protocol.ts'),
+  analyzerProtocol: join(root, 'src', 'analyzer', 'protocol.ts'),
   javaProtocol: join(root, 'bridge', 'src', 'main', 'java', 'com', 'opendbclient', 'bridge', 'rpc', 'Protocol.java'),
   javaHandlers: join(root, 'bridge', 'src', 'main', 'java', 'com', 'opendbclient', 'bridge', 'handler'),
   smokeTest: join(root, 'scripts', 'smoke-test.mjs'),
@@ -210,8 +211,24 @@ async function main() {
   }
   ok('bridge: every contract schema is exported by protocol.ts', `${(bridge.schemas ?? []).length}`);
 
-  // The analyzer has no implementation yet, so the document is the only copy. This check keeps the
-  // specification and the design note from drifting before there is code to fail against.
+  // The analyzer contract has two consumers: the TypeScript client and the Go `--mode serve` server.
+  // Only the TypeScript half can be read from here; the Go half is checked by that repository's own
+  // `serve/contract.go`, and this file cannot see it.
+  const analyzerTs = await import(pathToFileURL(PATHS.analyzerProtocol).href);
+  const analyzerMethods = Object.values(analyzerTs.Methods ?? {});
+  const analyzerEvents = Object.values(analyzerTs.Events ?? {});
+  const analyzerCodes = Object.values(analyzerTs.ErrorCodes ?? {});
+
+  duplicates('analyzer: TypeScript Methods have no duplicates', analyzerMethods);
+  duplicates('analyzer: TypeScript Events have no duplicates', analyzerEvents);
+  duplicates('analyzer: TypeScript ErrorCodes have no duplicates', analyzerCodes);
+
+  sameSet('analyzer: TypeScript Methods match the contract', analyzerMethods, analyzer.methods.map((method) => method.name));
+  sameSet('analyzer: TypeScript Events match the contract', analyzerEvents, analyzer.events.map((event) => event.name));
+  sameSet('analyzer: TypeScript ErrorCodes match the contract', analyzerCodes, analyzer.errorCodes.map((entry) => entry.code));
+
+  // The analyzer has no implementation on the Go side yet, so the document is the other copy. This check
+  // keeps the specification and the design note from drifting before there is code to fail against.
   const doc = read(PATHS.analyzerDoc);
   const unmentioned = [];
   for (const method of analyzer.methods) {

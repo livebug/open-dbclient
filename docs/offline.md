@@ -222,3 +222,22 @@ npm test && npm run package
 ```
 
 注意 `release.yml` 会校验 **tag 名必须等于 `v` + `package.json` 版本**,内网如果沿用这套工作流要保证一致;不走工作流就无所谓。
+
+---
+
+## 七、和 Go 侧的离线包合成一个
+
+SQL 分析能力（`antlr4-sql-go`）是独立的 Go 侧包，见其 `docs/design/021-内网离线开发包.md`。
+把两个包合成一个交付物：
+
+```bash
+# 1. 先在这里打前端包
+npm run bundle:offline
+
+# 2. 再去 Go 侧聚合仓，把前端包一起装进去
+cd ../antlr4-sql-go
+bash scripts/make-offline-bundle.sh --with-dbclient ../open-dbclient
+# → build/antlr4-sql-go-offline-<日期>-<sha>-<平台>.tar.gz，内含 dbclient/ 子目录
+```
+
+两边都需要 JDK；Node 只有前端需要。两个包都**不含 IDE**。

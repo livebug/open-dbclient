@@ -15,7 +15,7 @@ flowchart LR
   B --> E[验证矩阵]
   E --> E1[npm test: 127 Java + 261 TS]
   E --> E2[smoke: 131 项]
-  E --> E3[VSCodium: 3 种加载方式 × 13 项]
+  E --> E3[VSCodium: 3 种加载方式 × 20 项]
   E --> E4[VSIX: 20 文件 / 374 KiB]
 ```
 
@@ -86,9 +86,9 @@ flowchart TB
     S1[smoke 131 项 ✅<br/>真实 sqlite 驱动]
   end
   subgraph VSCodium 1.143
-    V1[开发目录加载 ✅ 13 项]
-    V2[VSIX 解包内容 ✅ 13 项]
-    V3[codium --install-extension 后 ✅ 13 项]
+    V1[开发目录加载 ✅ 20 项]
+    V2[VSIX 解包内容 ✅ 20 项]
+    V3[codium --install-extension 后 ✅ 20 项]
   end
   T1 --> U1 --> S1 --> V1
   T2 --> U2 --> V2
@@ -99,16 +99,17 @@ flowchart TB
 |---|---|
 | `npm test` | exit 0：typecheck + lint + docs/i18n + 127 Java + 261 TS |
 | `node scripts/smoke-test.mjs <drivers>` | 131/131 |
-| `npm run test:integration -- --drivers …` | 13/13（开发目录） |
-| `… --extension .build/packaged/extension` | 13/13（VSIX 解包） |
-| `… --installed` | 13/13（VSCodium 已安装副本） |
+| `npm run test:integration -- --drivers …` | 20/20（开发目录） |
+| `… --extension .build/packaged/extension` | 20/20（VSIX 解包） |
+| `… --installed` | 20/20（VSCodium 已安装副本） |
 | `vsce package` | `build/open-dbclient-0.7.2.vsix`，20 文件，374.6 KiB |
 | `codium --install-extension … --force` | 成功，目录 `open-dbclient.open-dbclient-0.7.2` |
 
 VSCodium 每轮检查：扩展被识别、38 条贡献命令全部注册、工作区打开、SQL 文件按 SQL 打开、
 真实查询开出结果 webview（标题带连接名）、DDL 含主键且不再重复主键索引、列清单含全部列并标 PK、
 健康报告有内容、New Query 生成带 `@connection` 的 SQL 文档、补全提示 `items`、变量面板列出占位符、
-连接树与查询历史可见。带截图的详细报告见 **[functional-test-0.7.2.md](functional-test-0.7.2.md)**。
+连接树与查询历史可见、H2 列的补全同时显示表名与注释、接受补全可追加 `/* 注释 */`。
+带截图的详细报告见 **[functional-test-0.7.2.md](functional-test-0.7.2.md)**。
 
 ## 六、未整改项（显式延后）
 

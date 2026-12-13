@@ -318,6 +318,8 @@ async function runSingleStatement(
     // table's key lazily rather than on every result.
     metadata: dependencies.metadata,
     virtualDocuments: dependencies.virtualDocuments,
+    // The statement gate. Undefined when the analyzer is off, which the gate reads as "no opinion".
+    analyzer: dependencies.analyzer,
     onRerun: async () => {
       // Re-resolved from the raw statement so an edited variable value is picked up by "Run again".
       await execute(dependencies, editor, profile, rawSql);
@@ -442,6 +444,8 @@ async function runTablePreview(
     // table's key lazily rather than on every result.
     metadata: dependencies.metadata,
     virtualDocuments: dependencies.virtualDocuments,
+    // The statement gate. Undefined when the analyzer is off, which the gate reads as "no opinion".
+    analyzer: dependencies.analyzer,
     onRerun: async () => {
       await runTablePreview(dependencies, node);
     },
@@ -1004,6 +1008,8 @@ async function showDdlFromQuery(
     // table's key lazily rather than on every result.
     metadata: dependencies.metadata,
     virtualDocuments: dependencies.virtualDocuments,
+    // The statement gate. Undefined when the analyzer is off, which the gate reads as "no opinion".
+    analyzer: dependencies.analyzer,
     onRerun: async () => {
       await showDdl(dependencies, table);
     },

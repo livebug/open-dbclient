@@ -21,6 +21,13 @@ import { VariableService } from './service/VariableService';
 import { VariablesView } from './webview/VariablesView';
 import { VirtualDocumentProvider } from './util/VirtualDocuments';
 import { JavaNotFoundError } from './bridge/JavaLocator';
+import {
+  AnalyzerProcess,
+  resolveAnalyzerBinary,
+  type AnalyzerLogger,
+} from './analyzer/AnalyzerProcess';
+import { AnalyzerClient } from './analyzer/AnalyzerClient';
+import { WRITEBACK_TIMEOUT_MS, type WritebackGate } from './sql/validateWriteback';
 import { registerConnectionCommands, setDriverContext } from './commands/connectionCommands';
 import { registerQueryCommands } from './commands/queryCommands';
 import type { CommandDependencies } from './commands/types';
@@ -35,6 +42,14 @@ import { currentLocale, setLocale, t } from './util/i18n';
  * be asked rather than killed.
  */
 let bridgeForShutdown: JdbcBridge | undefined;
+
+/**
+ * The analyzer process and its client, or nothing when the feature is off or has no binary.
+ *
+ * Module scope for the same reason as `bridgeForShutdown`: `deactivate` has to be able to stop it, and
+ * VS Code gives an extension a short window on shutdown to do so.
+ */
+let analyzerForShutdown: { readonly process: AnalyzerProcess; readonly client: AnalyzerClient } | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   // Before anything else: every message below is written through the catalog, and the first ones are
@@ -88,6 +103,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   });
 
+  /**
+   * The statement gate the result panel consults before copying write-back SQL.
+   *
+   * A stable object whose `available` is read at call time, so switching the analyzer on or off takes
+   * effect on the next copy rather than needing a reload. `validate` throws only when there is nothing
+   * to forward to, and the gate in `src/sql/validateWriteback.ts` treats every failure as "no opinion"
+   * and lets the copy through.
+   */
+  const analyzerGate: WritebackGate = {
+    get available(): boolean {
+      return analyzerForShutdown?.client.isReady === true;
+    },
+    validate: async (text, dialect) => {
+      const runtime = analyzerForShutdown;
+      if (!runtime) {
+        throw new Error('The SQL analyzer is not running.');
+      }
+      return runtime.client.validate(text, dialect, { timeoutMs: WRITEBACK_TIMEOUT_MS });
+    },
+  };
+
   const dependencies: CommandDependencies = {
     context,
     extensionUri: context.extensionUri,
@@ -104,6 +140,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     tree,
     binding,
     virtualDocuments,
+    analyzer: analyzerGate,
   };
 
   // Created as a TreeView rather than through registerTreeDataProvider so the provider can put the
@@ -154,6 +191,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand(Commands.listDrivers, () => listDrivers(dependencies)),
     vscode.commands.registerCommand(Commands.restartBridge, () => restartBridge(dependencies)),
     vscode.commands.registerCommand(Commands.showHealth, () => health.showReport()),
+    vscode.commands.registerCommand(Commands.analyzerPing, () => pingAnalyzer()),
 
     ...registerConnectionCommands(dependencies),
     ...registerQueryCommands(dependencies),
@@ -182,6 +220,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // missing Java installation is reported at startup rather than on the user's first query.
   await refreshDrivers(dependencies, { quiet: true });
 
+  // Started, not awaited: a missing or slow analyzer must not delay activation, and its absence is a
+  // logged state rather than something the user has to dismiss.
+  void startAnalyzer(context).catch((error: unknown) => {
+    log.warn(`Starting the SQL analyzer failed: ${describeError(error)}`);
+  });
+
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (
@@ -195,6 +239,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       if (event.affectsConfiguration(Config.codeLens)) {
         codeLens.refresh();
+      }
+      if (
+        event.affectsConfiguration(Config.analyzerEnabled) ||
+        event.affectsConfiguration(Config.analyzerPath)
+      ) {
+        // Restarted rather than merely re-read: the process either exists or it does not, and a path
+        // change means the running one is the wrong binary.
+        void restartAnalyzer(context).catch((error: unknown) => {
+          log.warn(`Restarting the SQL analyzer failed: ${describeError(error)}`);
+        });
       }
       if (
         event.affectsConfiguration(Config.metadataQueries) ||
@@ -243,6 +297,9 @@ export async function deactivate(): Promise<void> {
   // sees connections vanish instead can hold server-side resources until it notices.
   await bridgeForShutdown?.stop();
   bridgeForShutdown = undefined;
+  // The analyzer holds no state worth a graceful goodbye, but asking it to exit is what keeps a stray
+  // process from outliving the window.
+  await stopAnalyzer();
 }
 
 // ---------------------------------------------------------------------------
@@ -361,6 +418,126 @@ async function applyBridgeConfiguration(dependencies: CommandDependencies): Prom
     log.debug(`Result cache budget set to ${maxCacheBytes} bytes`);
   } catch (error) {
     log.debug(`Could not apply the result cache budget: ${describeError(error)}`);
+  }
+}
+
+/**
+ * Bridges the analyzer's logging into the extension's output channel.
+ *
+ * The analyzer modules deliberately do not import `src/util/logger.ts`: that module touches `vscode`
+ * at import time, and the analyzer's unit tests load those modules directly under plain Node.
+ */
+const analyzerLogger: AnalyzerLogger = {
+  debug: (message) => log.debug(message),
+  info: (message) => log.info(message),
+  warn: (message) => log.warn(message),
+  error: (message, error) => {
+    if (error instanceof Error) {
+      log.error(error, message);
+    } else {
+      log.error(error === undefined ? message : `${message}: ${describeError(error)}`);
+    }
+  },
+};
+
+/**
+ * Starts the analyzer when the setting asks for it and a binary exists.
+ *
+ * Every failure ends in "no analyzer", never in a failed activation. The feature accelerates
+ * diagnostics and guards the write-back copy, and both already have defined behaviour without it -
+ * which is why the binary is optional, and why this is not awaited by `activate`.
+ */
+async function startAnalyzer(context: vscode.ExtensionContext): Promise<void> {
+  if (analyzerForShutdown) {
+    return;
+  }
+  const configuration = vscode.workspace.getConfiguration();
+  if (!configuration.get<boolean>(Config.analyzerEnabled, false)) {
+    log.debug('The SQL analyzer is turned off; diagnostics and write-back checks stay local');
+    return;
+  }
+
+  const binaryPath = resolveAnalyzerBinary({
+    configuredPath: configuration.get<string>(Config.analyzerPath, ''),
+    extensionPath: context.extensionUri.fsPath,
+  });
+  if (!binaryPath) {
+    log.info(
+      t('The SQL analyzer is not installed, so offline diagnostics and write-back checks are off.'),
+    );
+    return;
+  }
+
+  const analyzerProcess = new AnalyzerProcess({ binaryPath, logger: analyzerLogger });
+  const client = new AnalyzerClient({ process: analyzerProcess, logger: analyzerLogger });
+  analyzerForShutdown = { process: analyzerProcess, client };
+
+  try {
+    const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
+    const handshake = await client.initialize(workspaceRoot);
+    log.info(
+      t(
+        'The SQL analyzer is ready ({0}, dialects: {1})',
+        handshake.version,
+        handshake.dialects.join(', '),
+      ),
+    );
+  } catch (error) {
+    // Kept running: a failed handshake is often a stale binary that the supervisor will restart, and
+    // every consumer fails open in the meantime.
+    log.warn(t('The SQL analyzer did not complete its handshake: {0}', describeError(error)));
+  }
+}
+
+/** Stops the analyzer, if one was started, and forgets it. */
+async function stopAnalyzer(): Promise<void> {
+  const runtime = analyzerForShutdown;
+  analyzerForShutdown = undefined;
+  if (!runtime) {
+    return;
+  }
+  runtime.client.dispose();
+  await runtime.process.stop();
+  runtime.process.dispose();
+}
+
+async function restartAnalyzer(context: vscode.ExtensionContext): Promise<void> {
+  await stopAnalyzer();
+  await startAnalyzer(context);
+}
+
+/**
+ * Answers the analyzer ping command.
+ *
+ * The only user-facing way to find out whether the sidecar works: without it, a wrong path or a
+ * version mismatch shows up as "diagnostics do nothing", which is indistinguishable from a database
+ * this build cannot analyse.
+ */
+async function pingAnalyzer(): Promise<void> {
+  const runtime = analyzerForShutdown;
+  if (!runtime) {
+    void vscode.window.showInformationMessage(
+      t(
+        'The SQL analyzer is not running. Turn on "{0}" and make sure the sql-analyzer binary is installed.',
+        Config.analyzerEnabled,
+      ),
+    );
+    return;
+  }
+  try {
+    const info = await runtime.client.info();
+    void vscode.window.showInformationMessage(
+      t(
+        'The SQL analyzer answered: version {0}, protocol {1}, dialects {2}.',
+        info.version,
+        info.protocolVersion,
+        info.dialects.join(', '),
+      ),
+    );
+  } catch (error) {
+    void vscode.window.showErrorMessage(
+      t('The SQL analyzer did not answer: {0}', describeError(error)),
+    );
   }
 }
 

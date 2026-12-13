@@ -66,6 +66,9 @@ export const Commands = {
   refreshVariables: `${EXTENSION_ID}.refreshVariables`,
   installMetadataQueries: `${EXTENSION_ID}.installMetadataQueries`,
   runCustomAction: `${EXTENSION_ID}.runCustomAction`,
+
+  // offline analysis (the `sql-analyzer --mode serve` sidecar)
+  analyzerPing: `${EXTENSION_ID}.analyzerPing`,
 } as const;
 
 export type CommandId = (typeof Commands)[keyof typeof Commands];
@@ -120,6 +123,7 @@ export const Config = {
   intellisenseEnabled: `${EXTENSION_ID}.intellisense.enabled`,
   intellisensePrefetchTables: `${EXTENSION_ID}.intellisense.prefetchTables`,
   intellisenseColumnCacheLimit: `${EXTENSION_ID}.intellisense.columnCacheLimit`,
+  intellisenseCommentOnCompletion: `${EXTENSION_ID}.intellisense.commentOnCompletion`,
   healthEnabled: `${EXTENSION_ID}.health.enabled`,
   healthRefreshInterval: `${EXTENSION_ID}.health.refreshInterval`,
   healthShowStatusBar: `${EXTENSION_ID}.health.showStatusBar`,
@@ -129,6 +133,13 @@ export const Config = {
   excelMaxRowsPerSheet: `${EXTENSION_ID}.export.excel.maxRowsPerSheet`,
   includeHeader: `${EXTENSION_ID}.export.includeHeader`,
   useColumnRemarks: `${EXTENSION_ID}.export.useColumnRemarks`,
+  /**
+   * Off by default, and deliberately so: the analyzer is an optional sidecar binary that most installs
+   * do not have, and nothing about the extension may depend on it being there.
+   */
+  analyzerEnabled: `${EXTENSION_ID}.analyzer.enabled`,
+  /** Overrides the bundled `resources/bin/<platform>-<arch>/sql-analyzer`; empty means "use the bundle". */
+  analyzerPath: `${EXTENSION_ID}.analyzer.path`,
   logLevel: `${EXTENSION_ID}.logLevel`,
 } as const;
 

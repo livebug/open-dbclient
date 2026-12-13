@@ -232,10 +232,24 @@ exports.run = async function run() {
   await sleep(300);
   await shot('health');
 
-  // 6. New Query must open an untitled SQL document without prompting: there is exactly one saved
-  //    profile, so the picker is skipped and the directive is written for the user.
+  // 6. New Query must open an untitled SQL document without prompting. The connection is named
+  //    explicitly because the profile list now holds two entries (SQLite and H2), and an unnamed
+  //    invocation would open a picker that a test cannot answer.
+  const connectionNode = {
+    kind: 'connection',
+    connectionId: 'itest',
+    connected: true,
+    hasError: false,
+    profile: {
+      id: 'itest',
+      name: 'ITest SQLite',
+      driverClassName: 'org.sqlite.JDBC',
+      url: '',
+      savePassword: false,
+    },
+  };
   await withTimeout(
-    vscode.commands.executeCommand('open-dbclient.openQuery'),
+    vscode.commands.executeCommand('open-dbclient.openQuery', connectionNode),
     'open-dbclient.openQuery',
   );
   const untitled = vscode.window.activeTextEditor?.document;
@@ -275,6 +289,70 @@ exports.run = async function run() {
   await vscode.commands.executeCommand('workbench.view.extension.open-dbclient');
   await sleep(900);
   await shot('connections-tree');
+
+  // 10. Column completion with database comments. H2 carries COMMENT ON COLUMN into JDBC REMARKS,
+  //     which SQLite cannot, so this is the fixture that proves the hint carries table + column +
+  //     comment, and that the opt-in appends the comment on accept.
+  if (process.env.DSH_INTEGRATION_H2 === '1') {
+    const h2Document = await vscode.workspace.openTextDocument(
+      vscode.Uri.joinPath(folder.uri, 'h2.sql'),
+    );
+    await vscode.window.showTextDocument(h2Document);
+    await sleep(600);
+    await withTimeout(
+      vscode.commands.executeCommand('open-dbclient.runQuery'),
+      'a query on the H2 connection',
+    );
+    await vscode.window.showTextDocument(h2Document);
+    const h2Editor = vscode.window.activeTextEditor;
+    check(Boolean(h2Editor), 'the H2 script is the active editor');
+
+    const h2End = h2Document.positionAt(h2Document.getText().length);
+    h2Editor.selection = new vscode.Selection(h2End, h2End);
+    await h2Editor.edit((builder) =>
+      builder.insert(h2End, '\nSELECT * FROM CUSTOMERS c WHERE c.CUSTOMER_ID'),
+    );
+    await sleep(300);
+
+    const position = h2Document.positionAt(h2Document.getText().length);
+    const completion = await vscode.commands.executeCommand(
+      'vscode.executeCompletionItemProvider',
+      h2Document.uri,
+      position,
+    );
+    const items = completion?.items ?? [];
+    const idItem = items.find(
+      (item) => (typeof item.label === 'string' ? item.label : item.label.label) === 'CUSTOMER_ID',
+    );
+    check(Boolean(idItem), 'the H2 fixture offers CUSTOMER_ID');
+    check(/CUSTOMERS/.test(String(idItem.detail ?? '')), 'the hint names the table');
+    const documentation =
+      typeof idItem.documentation === 'string' ? idItem.documentation : idItem.documentation?.value;
+    check(/客户编号/.test(documentation ?? ''), 'the hint documentation carries the column comment');
+    const labelDescription =
+      typeof idItem.label === 'object' ? idItem.label.description : undefined;
+    check(/客户编号/.test(labelDescription ?? ''), 'the comment is visible next to the label');
+    check(
+      idItem.command?.command === 'open-dbclient.insertCompletionComment',
+      'accepting the suggestion is wired to insert the comment',
+    );
+
+    await vscode.commands.executeCommand('editor.action.triggerSuggest');
+    await sleep(900);
+    await shot('completion-comments');
+    await vscode.commands.executeCommand('hideSuggestWidget');
+    await sleep(200);
+
+    const before = h2Document.getText();
+    await vscode.commands.executeCommand(
+      'open-dbclient.insertCompletionComment',
+      '客户编号',
+    );
+    check(
+      h2Document.getText().includes('/* 客户编号 */') && h2Document.getText() !== before,
+      'the comment command appends /* 客户编号 */',
+    );
+  }
 
   log('all functional checks passed');
 };

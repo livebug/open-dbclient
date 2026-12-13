@@ -92,6 +92,7 @@ export const ZH_CN: Record<string, string> = {
   '{0}.{1}': '{0}.{1}',
   'Primary key': '主键',
   snippet: '代码片段',
+  'Insert comment': '插入注释',
   // The code lens above every statement.
   Run: '执行',
 
@@ -611,4 +612,19 @@ export const ZH_CN: Record<string, string> = {
   'Copied the COUNT statement.': '已复制统计总数的语句。',
   '{0} statement(s) copied and opened for review.': '已复制 {0} 条语句,并打开供审阅。',
   '{0} statement(s) copied, with warnings: {1}': '已复制 {0} 条语句,但有警告:{1}',
+
+  // ---- offline analysis (src/analyzer, src/sql/validateWriteback.ts) ----
+  'The SQL analyzer rejected the generated statement; nothing was copied.':
+    'SQL 分析器拒绝这条生成的语句,因此没有复制。',
+  'The SQL analyzer rejected the generated statement; nothing was copied. Line {0}: {1}':
+    'SQL 分析器拒绝这条生成的语句,因此没有复制。第 {0} 行:{1}',
+  'The SQL analyzer is not installed, so offline diagnostics and write-back checks are off.':
+    '未安装 SQL 分析器,离线诊断与写回校验已关闭。',
+  'The SQL analyzer is ready ({0}, dialects: {1})': 'SQL 分析器已就绪(版本 {0},方言:{1})',
+  'The SQL analyzer did not complete its handshake: {0}': 'SQL 分析器握手失败:{0}',
+  'The SQL analyzer is not running. Turn on "{0}" and make sure the sql-analyzer binary is installed.':
+    'SQL 分析器未运行。请打开「{0}」,并确认 sql-analyzer 二进制已安装。',
+  'The SQL analyzer answered: version {0}, protocol {1}, dialects {2}.':
+    'SQL 分析器有响应:版本 {0},协议 {1},方言 {2}。',
+  'The SQL analyzer did not answer: {0}': 'SQL 分析器无响应:{0}',
 };

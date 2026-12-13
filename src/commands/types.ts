@@ -13,6 +13,7 @@ import type { MetadataCache } from '../features/completion/metadataCache';
 import type { VariableService } from '../service/VariableService';
 import type { DatabaseTreeProvider } from '../tree/DatabaseTreeProvider';
 import type { VirtualDocumentProvider } from '../util/VirtualDocuments';
+import type { WritebackGate } from '../sql/validateWriteback';
 
 /**
  * Everything the commands need.
@@ -37,4 +38,12 @@ export interface CommandDependencies {
   readonly tree: DatabaseTreeProvider;
   readonly binding: SqlEditorBinding;
   readonly virtualDocuments: VirtualDocumentProvider;
+  /**
+   * The SQL analyzer's statement gate, forwarded to the result panel.
+   *
+   * Undefined when the analyzer is off or has no binary, which is the default install. The gate reads
+   * its own availability at call time, so a window that enables the setting mid-session starts
+   * checking on the next copy rather than needing a reload.
+   */
+  readonly analyzer?: WritebackGate;
 }

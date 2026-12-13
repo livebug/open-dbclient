@@ -84,6 +84,7 @@
   "config.intellisenseEnabled.description": "Enable SQL completion for tables, views, schemas, columns and keywords.",
   "config.intellisensePrefetchTables.description": "Prefetch table names in the background right after connecting, so the first completion is instant. Disable this if your database has thousands of tables and connecting feels slow.",
   "config.intellisenseColumnCacheLimit.description": "How many tables to keep column metadata for in the completion cache (LRU). Lower this to reduce memory on very large databases.",
+  "config.intellisenseCommentOnCompletion.description": "When accepting a column suggestion that has a database comment, append the comment as a SQL block comment (/* ... */). Off by default.",
   "config.healthEnabled.description": "Collect JDBC bridge health metrics (JVM memory, GC, pool, result cache, query statistics).",
   "config.healthRefreshInterval.description": "How often the bridge pushes health metrics, in milliseconds.",
   "config.healthShowStatusBar.description": "Show a health summary in the status bar.",
@@ -96,5 +97,8 @@
   "config.excelMaxRowsPerSheet.description": "Row limit per Excel worksheet; further rows spill into additional sheets.",
   "config.includeHeader.description": "Include a header row in CSV and Excel exports.",
   "config.useColumnRemarks.description": "Use a column's comment (the name it is documented under, often a Chinese label) as its header when the driver reports one, in both the result grid and exports. Turn off to always show the physical column name.",
-  "config.logLevel.description": "Verbosity of the \"DB Client\" output channel and the bridge process log."
+  "config.logLevel.description": "Verbosity of the \"DB Client\" output channel and the bridge process log.",
+  "config.analyzerEnabled.description": "Run the bundled sql-analyzer sidecar for offline syntax diagnostics and the check a write-back statement passes before it is copied. Off by default: the sidecar binary is optional, and everything keeps working without it.",
+  "config.analyzerPath.description": "Path to the sql-analyzer binary. Leave empty to use the bundled one (resources/bin/<platform>-<arch>/sql-analyzer).",
+  "cmd.analyzerPing": "Check the SQL Analyzer"
 }

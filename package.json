@@ -304,6 +304,12 @@
         "title": "%cmd.clearHistory%",
         "category": "DB Client",
         "icon": "$(clear-all)"
+      },
+      {
+        "command": "open-dbclient.analyzerPing",
+        "title": "%cmd.analyzerPing%",
+        "category": "DB Client",
+        "icon": "$(pulse)"
       }
     ],
     "keybindings": [
@@ -755,6 +761,11 @@
           "minimum": 50,
           "markdownDescription": "%config.intellisenseColumnCacheLimit.description%"
         },
+        "open-dbclient.intellisense.commentOnCompletion": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.intellisenseCommentOnCompletion.description%"
+        },
         "open-dbclient.health.enabled": {
           "type": "boolean",
           "default": true,
@@ -822,6 +833,18 @@
             "trace"
           ],
           "markdownDescription": "%config.logLevel.description%"
+        },
+        "open-dbclient.analyzer.enabled": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.analyzerEnabled.description%",
+          "scope": "machine-overridable"
+        },
+        "open-dbclient.analyzer.path": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%config.analyzerPath.description%",
+          "scope": "machine-overridable"
         }
       }
     }

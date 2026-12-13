@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 
-import type { QueryHistoryEntry, QueryHistoryStore } from '../service/QueryHistoryStore';
-import { t } from '../util/i18n';
+import type { QueryHistoryEntry, QueryHistoryStore } from './QueryHistoryStore';
+import { t } from '../../util/i18n';
 
 /**
  * A node in the query history view.

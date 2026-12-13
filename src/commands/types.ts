@@ -4,14 +4,14 @@ import type { JdbcBridge } from '../bridge/JdbcBridge';
 import type { ConnectionStore } from '../model/ConnectionStore';
 import type { DriverManager } from '../driver/DriverManager';
 import type { ConnectionService } from '../service/ConnectionService';
-import type { ConnectionTemplates } from '../service/ConnectionTemplates';
+import type { ConnectionTemplates } from '../features/connection-form/ConnectionTemplates';
 import type { ExportService } from '../service/ExportService';
 import type { MetadataService } from '../service/MetadataService';
 import type { SqlEditorBinding } from '../service/SqlEditorBinding';
-import type { QueryHistoryStore } from '../service/QueryHistoryStore';
+import type { QueryHistoryStore } from '../features/history/QueryHistoryStore';
 import type { MetadataCache } from '../features/completion/metadataCache';
-import type { VariableService } from '../service/VariableService';
-import type { DatabaseTreeProvider } from '../tree/DatabaseTreeProvider';
+import type { VariableService } from '../features/variables/VariableService';
+import type { DatabaseTreeProvider } from '../features/metadata-tree/DatabaseTreeProvider';
 import type { VirtualDocumentProvider } from '../util/VirtualDocuments';
 import type { WritebackGate } from '../sql/validateWriteback';
 

@@ -1,14 +1,14 @@
 import * as vscode from 'vscode';
 
-import { Config } from '../constants';
-import { Events, Methods } from '../bridge/protocol';
-import type { JdbcBridge } from '../bridge/JdbcBridge';
-import type { HealthSnapshot } from '../bridge/protocol';
-import { formatUptime } from '../bridge/protocol';
-import { describeError, log } from '../util/logger';
-import { t } from '../util/i18n';
-import type { ConnectionService } from '../service/ConnectionService';
-import type { VirtualDocumentProvider } from '../util/VirtualDocuments';
+import { Config } from '../../constants';
+import { Events, Methods } from '../../bridge/protocol';
+import type { JdbcBridge } from '../../bridge/JdbcBridge';
+import type { HealthSnapshot } from '../../bridge/protocol';
+import { formatUptime } from '../../bridge/protocol';
+import { describeError, log } from '../../util/logger';
+import { t } from '../../util/i18n';
+import type { ConnectionService } from '../../service/ConnectionService';
+import type { VirtualDocumentProvider } from '../../util/VirtualDocuments';
 
 /** Fraction of the heap in use above which the status bar starts warning. */
 const HEAP_WARNING_PERCENT = 80;

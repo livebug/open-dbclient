@@ -4,11 +4,11 @@ import { Commands, Config, connectionDirective } from '../constants';import { Me
 import type { QueryExecuteResult } from '../bridge/protocol';
 import { profileLabel, type ConnectionProfile } from '../model/ConnectionProfile';
 import type { TableDetail } from '../model/tableDetails';
-import type { DatabaseTreeNode, TableNode } from '../tree/nodeTypes';
-import { qualifiedName } from '../tree/nodeTypes';
-import type { HistoryNode } from '../tree/HistoryTreeProvider';
+import type { DatabaseTreeNode, TableNode } from '../features/metadata-tree/nodeTypes';
+import { qualifiedName } from '../features/metadata-tree/nodeTypes';
+import type { HistoryNode } from '../features/history/HistoryTreeProvider';
 import { isSqlDocument } from '../service/SqlEditorBinding';
-import { VariablesView } from '../webview/VariablesView';
+import { VariablesView } from '../features/variables/VariablesView';
 import {
   appliesTo,
   buildActionContext,

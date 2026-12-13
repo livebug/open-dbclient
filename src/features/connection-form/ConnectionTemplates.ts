@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
 
-import { describeError, log } from '../util/logger';
-import { t } from '../util/i18n';
-import { mergeById, readEntries } from '../util/configMerge';
+import { describeError, log } from '../../util/logger';
+import { t } from '../../util/i18n';
+import { mergeById, readEntries } from '../../util/configMerge';
 
 /**
  * A convenience entry for the connection form.

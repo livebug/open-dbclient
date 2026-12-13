@@ -1,16 +1,16 @@
 import * as vscode from 'vscode';
 
-import type { ConnectionProfileDraft } from '../model/ConnectionProfile';
-import { emptyProfile } from '../model/ConnectionProfile';
+import type { ConnectionProfileDraft } from '../../model/ConnectionProfile';
+import { emptyProfile } from '../../model/ConnectionProfile';
 import {
   formatProperties,
   parseProperties,
   validateJdbcUrl,
   validateProperties,
-} from '../model/connectionProperties';
-import type { ProbeResult } from '../bridge/protocol';
-import { describeError, log } from '../util/logger';
-import { currentLocale, t } from '../util/i18n';
+} from '../../model/connectionProperties';
+import type { ProbeResult } from '../../bridge/protocol';
+import { describeError, log } from '../../util/logger';
+import { currentLocale, t } from '../../util/i18n';
 
 /** What the form's inputs hold, as plain strings because that is what a text field produces. */
 export interface ConnectionFormValues {

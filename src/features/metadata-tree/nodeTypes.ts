@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
 
-import type { ColumnInfo, IndexInfo } from '../bridge/protocol';
-import type { ConnectionProfile } from '../model/ConnectionProfile';
-import type { DescribedTable, TableDetail } from '../model/tableDetails';
-import { t } from '../util/i18n';
+import type { ColumnInfo, IndexInfo } from '../../bridge/protocol';
+import type { ConnectionProfile } from '../../model/ConnectionProfile';
+import type { DescribedTable, TableDetail } from '../../model/tableDetails';
+import { t } from '../../util/i18n';
 
 /**
  * The nodes the database tree can show.

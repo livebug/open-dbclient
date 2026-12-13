@@ -1,15 +1,15 @@
 import * as vscode from 'vscode';
 
-import { Config } from '../constants';
+import { Config } from '../../constants';
 import {
   DEFAULT_VARIABLE_PATTERN,
   compilePattern,
   substitute,
   variableNames,
   type SubstitutionResult,
-} from '../sql/variables';
-import { log } from '../util/logger';
-import { t } from '../util/i18n';
+} from './variables';
+import { log } from '../../util/logger';
+import { t } from '../../util/i18n';
 
 const STORAGE_KEY = 'open-dbclient.variableValues';
 

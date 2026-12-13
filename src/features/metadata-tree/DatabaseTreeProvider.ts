@@ -1,14 +1,14 @@
 import * as vscode from 'vscode';
 
-import { Commands } from '../constants';
-import type { ConnectionProfile } from '../model/ConnectionProfile';
-import type { ConnectionStore } from '../model/ConnectionStore';
-import type { DescribedTable } from '../model/tableDetails';
-import type { ConnectionService } from '../service/ConnectionService';
-import type { MetadataService } from '../service/MetadataService';
-import { isFresh } from '../sql/cacheAge';
-import { t } from '../util/i18n';
-import { log } from '../util/logger';
+import { Commands } from '../../constants';
+import type { ConnectionProfile } from '../../model/ConnectionProfile';
+import type { ConnectionStore } from '../../model/ConnectionStore';
+import type { DescribedTable } from '../../model/tableDetails';
+import type { ConnectionService } from '../../service/ConnectionService';
+import type { MetadataService } from '../../service/MetadataService';
+import { isFresh } from '../../sql/cacheAge';
+import { t } from '../../util/i18n';
+import { log } from '../../util/logger';
 import { catalogLevel } from './catalogLevel';
 import {
   nodeCollapsibleState,

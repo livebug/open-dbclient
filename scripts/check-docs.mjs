@@ -257,7 +257,7 @@ for (const [where, placeholders] of [
 // A default written both in the manifest and in the code is a value that will eventually disagree
 // with itself, and the symptom is behaviour that depends on whether the user happened to set the
 // setting explicitly. Compared here rather than left to a comment asking people to keep them in sync.
-const { DEFAULT_VARIABLE_PATTERN } = await import('../src/sql/variables.ts');
+const { DEFAULT_VARIABLE_PATTERN } = await import('../src/features/variables/variables.ts');
 
 // Every webview bundle has to be built and shipped, so a new one that nobody added to the build
 // script or to the ignore list is worth catching here rather than as a blank panel.
@@ -286,7 +286,7 @@ if (declaredPattern === DEFAULT_VARIABLE_PATTERN) {
 } else {
   fail(
     `the variable pattern default differs: package.json has ${JSON.stringify(declaredPattern)}, ` +
-      `src/sql/variables.ts has ${JSON.stringify(DEFAULT_VARIABLE_PATTERN)}`,
+      `src/features/variables/variables.ts has ${JSON.stringify(DEFAULT_VARIABLE_PATTERN)}`,
   );
 }
 

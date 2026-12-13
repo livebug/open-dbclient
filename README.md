@@ -977,21 +977,25 @@ bridge/src/main/java/com/opendbclient/bridge/
 src/
 ├── features/   按能力切片:一个目录自带它的面板/服务/命令辅助
 │   ├── completion/        补全上下文、元数据缓存、预取计划、限定名
-│   └── result-writeback/  结果网格面板、写回语句、行标识(identity)
+│   ├── result-writeback/  结果网格面板、写回语句、行标识(identity)
+│   ├── metadata-tree/     连接树、节点类型、catalog 层级
+│   ├── history/           查询历史存储与历史树
+│   ├── variables/         脚本变量解析、变量服务、变量视图
+│   ├── health/            JDBC 健康监控
+│   └── connection-form/   连接表单、连接模板
 ├── bridge/     桥进程客户端(帧解析、请求关联、Java 探测、进程生命周期)
 ├── model/      连接档案与存储、驱动属性文本的解析
 ├── driver/     驱动发现/下载
-├── service/    连接、元数据、导出、历史、模板、变量
-├── sql/        元数据规则与行解析、code lens、脚本变量、动作模板
-├── tree/       连接树、历史树
-├── webview/    连接表单、变量视图、webview 消息类型
+├── service/    连接、元数据、导出、SQL 编辑器绑定
+├── sql/        元数据规则与行解析、code lens、动作模板、写回校验
+├── webview/    webview 消息类型
 ├── commands/   命令注册(组合层:把 features 与 core 接起来)
 └── util/       日志、SQL 语句切分、虚拟文档、文案目录(i18n)
 ```
 
-`features/` 是这次拆分的方向:按"一个用户可见能力"聚合,而不是按技术类型摊平。迁移是逐片进行的,
-其余能力(补全、元数据树、连接表单、变量、历史、健康)暂时仍按类型存放;每迁一片都要求
-`npm test` 与 VSCodium 功能测试保持全绿。命令注册留在 `commands/` 作为组合层,避免能力之间互相 import。
+`features/` 按"一个用户可见能力"聚合,而不是按技术类型摊平:补全、结果写回、元数据树、查询历史、
+脚本变量、健康监控、连接表单都已按能力落位;每迁一片都要求 `npm test` 与 VSCodium 功能测试保持全绿。
+命令注册留在 `commands/` 作为组合层,避免能力之间互相 import。
 
 
 ### 契约(contracts/)

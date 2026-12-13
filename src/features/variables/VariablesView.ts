@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
 
-import { Commands } from '../constants';
-import type { VariableService } from '../service/VariableService';
-import { currentLocale, t } from '../util/i18n';
-import { describeError, log } from '../util/logger';
+import { Commands } from '../../constants';
+import type { VariableService } from './VariableService';
+import { currentLocale, t } from '../../util/i18n';
+import { describeError, log } from '../../util/logger';
 
 /** One row of the view, as the webview renders it. */
 interface VariableRow {

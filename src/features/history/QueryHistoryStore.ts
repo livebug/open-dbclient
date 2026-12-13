@@ -2,8 +2,8 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import * as vscode from 'vscode';
 
-import { describeError, log } from '../util/logger';
-import { t } from '../util/i18n';
+import { describeError, log } from '../../util/logger';
+import { t } from '../../util/i18n';
 
 const HISTORY_FILE = 'query-history.jsonl';
 const MAX_ENTRIES = 500;

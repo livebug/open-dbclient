@@ -19,6 +19,7 @@ import com.opendbclient.bridge.result.QueryResultStore;
 import com.opendbclient.bridge.result.ResultColumn;
 import com.opendbclient.bridge.result.RowReader;
 import com.opendbclient.bridge.result.SqlSummary;
+import com.opendbclient.bridge.result.ValueConverter;
 import com.opendbclient.bridge.rpc.Protocol;
 import com.opendbclient.bridge.rpc.RequestContext;
 import com.opendbclient.bridge.rpc.RpcException;
@@ -143,7 +144,7 @@ public final class QueryHandlers {
                     "queryId", queryId,
                     "hasResultSet", Boolean.TRUE,
                     "columns", columnsPayload(store.columns()),
-                    "rows", new ArrayList<Object>(page.rows()),
+                    "rows", displayRows(page),
                     "offset", page.offset(),
                     "totalRows", page.totalRows(),
                     "truncated", execution.truncated(),
@@ -220,7 +221,7 @@ public final class QueryHandlers {
                             truncated = true;
                             break;
                         }
-                        store.appendRow(RowReader.read(rows, columns.size()));
+                        store.appendRow(RowReader.readRaw(rows, columns.size()));
                         count++;
                         if (count % PROGRESS_INTERVAL == 0) {
                             active.progress(count);
@@ -255,7 +256,7 @@ public final class QueryHandlers {
         return Json.obj(
                 "queryId", queryId,
                 "offset", page.offset(),
-                "rows", new ArrayList<Object>(page.rows()),
+                "rows", displayRows(page),
                 "totalRows", page.totalRows());
     }
 
@@ -289,6 +290,25 @@ public final class QueryHandlers {
             payloads.add(column.toPayload());
         }
         return payloads;
+    }
+
+    /**
+     * Projects a stored page onto what the grid shows.
+     *
+     * <p>Rows are stored losslessly for export, so the truncation and binary description the grid
+     * wants have to be applied here, at the protocol boundary. Doing it while storing would leave the
+     * export with the same truncated text the display has.
+     */
+    private static List<Object> displayRows(QueryResultStore.Page page) {
+        List<Object> rows = new ArrayList<>(page.rows().size());
+        for (List<Object> row : page.rows()) {
+            List<Object> projected = new ArrayList<>(row.size());
+            for (Object value : row) {
+                projected.add(ValueConverter.toDisplayValue(value));
+            }
+            rows.add(projected);
+        }
+        return rows;
     }
 
     /** Keeps the recorded slow-query summary to something that fits in a log line. */

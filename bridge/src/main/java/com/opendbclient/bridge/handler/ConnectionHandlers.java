@@ -10,6 +10,7 @@ import com.opendbclient.bridge.BridgeServices;
 import com.opendbclient.bridge.conn.ConnectionProfileSpec;
 import com.opendbclient.bridge.json.Json;
 import com.opendbclient.bridge.rpc.Protocol;
+import com.opendbclient.bridge.rpc.RpcException;
 import com.opendbclient.bridge.rpc.RpcServer;
 
 /**
@@ -49,11 +50,29 @@ public final class ConnectionHandlers {
         server.register(Protocol.CONNECTION_CLOSE, (params, ctx) -> {
             String connectionId = Json.requireStr(params, "connectionId");
 
+            // Authorise before any side effect. The ownership check used to live inside close(),
+            // which runs after cancel/release - so a caller from another tenant received FORBIDDEN
+            // having already cancelled the owner's queries and released its cached results. Doing
+            // require() first makes the rejection harmless.
+            boolean alreadyGone = false;
+            try {
+                services.connections().require(connectionId, ctx.tenantId());
+            } catch (RpcException failure) {
+                if (!Protocol.ERROR_CONNECTION_NOT_FOUND.equals(failure.code())) {
+                    throw failure;
+                }
+                // No connection exists, so there is no owner to authorise against. Preserve the
+                // previous behaviour of reaping any queries/results that outlived their connection
+                // and reporting closed=false: callers close defensively and a repeated close must
+                // stay harmless.
+                alreadyGone = true;
+            }
+
             // Cancel anything still running first: it needs the connection to exist so the driver
             // can abort the statement, and releasing results first would orphan an active query.
             List<String> cancelledQueries = services.queries().cancelForConnection(connectionId);
             List<String> releasedResults = services.queries().releaseForConnection(connectionId);
-            boolean closed = services.connections().close(connectionId, ctx.tenantId());
+            boolean closed = alreadyGone ? false : services.connections().close(connectionId, ctx.tenantId());
 
             Map<String, Object> payload = Json.obj("connectionId", connectionId, "closed", closed);
             if (!cancelledQueries.isEmpty()) {

@@ -65,6 +65,23 @@ public final class ConnectionRegistry {
 
     private final DriverLoader driverLoader;
     private final Map<String, Entry> entries = new ConcurrentHashMap<>();
+
+    /**
+     * One open/close monitor per connection id.
+     *
+     * <p>Making {@code open} atomic needs more than {@link ConcurrentHashMap#putIfAbsent} on
+     * {@link #entries}: the loss of an open-vs-open race is a live pool plus its physical
+     * connections that nothing will ever close, which only a JVM exit releases. The monitor is
+     * per id rather than global so unrelated connections still open in parallel - a shared bridge
+     * with ten heavy logins must not serialise them - and it is removed when the connection closes
+     * so a long-running server does not accumulate one monitor per id ever seen.
+     *
+     * <p>Removal makes a fetched monitor potentially stale; every acquisition re-checks identity
+     * against the map after locking and retries on the current monitor, which is what keeps two
+     * opens from slipping through when a close races them.
+     */
+    private final Map<String, Object> openLocks = new ConcurrentHashMap<>();
+
     private final TransactionRegistry transactions = new TransactionRegistry();
 
     public ConnectionRegistry(DriverLoader driverLoader) {
@@ -75,10 +92,43 @@ public final class ConnectionRegistry {
      * Opens a profile, reusing the existing pool when it targets the same database and belongs to
      * the same tenant.
      *
-     * <p>Capability detection piggybacks on the pool's first borrow rather than opening a
-     * separate probe connection, so connecting costs one round trip instead of two.
+     * <p>Concurrent opens of the same id are serialised on that id's monitor: whichever arrives
+     * second either reuses the pool the first one installed or, when it targets a different
+     * database, closes and rebuilds it. Without that, two concurrent opens both completed the
+     * whole connect and the later {@code put} silently overwrote the earlier entry, leaking its
+     * pool and every physical connection in it until the JVM exited.
      */
     public ProbeResult open(ConnectionProfileSpec spec, String ownerTenantId) throws SQLException {
+        String connectionId = spec.connectionId();
+        while (true) {
+            Object lock = openLocks.computeIfAbsent(connectionId, id -> new Object());
+            synchronized (lock) {
+                if (openLocks.get(connectionId) != lock) {
+                    // close() replaced or dropped this monitor while this thread waited for it.
+                    // Retrying on the current monitor is what prevents two opens from both
+                    // proceeding after such a race.
+                    continue;
+                }
+                try {
+                    return openLocked(spec, ownerTenantId);
+                } catch (SQLException | RuntimeException | Error failure) {
+                    // A failed open installs no pool, so its monitor must not be kept either:
+                    // otherwise every failed attempt with a fresh client-chosen id would leak a
+                    // monitor, which a long-running --listen server cannot afford.
+                    openLocks.remove(connectionId, lock);
+                    throw failure;
+                }
+            }
+        }
+    }
+
+    /**
+     * The body of {@link #open}, always executed with this id's monitor held.
+     *
+     * <p>Capability detection piggybacks on the pool's first borrow rather than opening a separate
+     * probe connection, so connecting costs one round trip instead of two.
+     */
+    private ProbeResult openLocked(ConnectionProfileSpec spec, String ownerTenantId) throws SQLException {
         Entry existing = entries.get(spec.connectionId());
         if (existing != null) {
             if (!Objects.equals(existing.ownerTenantId, ownerTenantId)) {
@@ -138,8 +188,11 @@ public final class ConnectionRegistry {
                     capabilitiesNanos.set(System.nanoTime() - probeStartNanos);
                 }
             });
-        } catch (SQLException | RuntimeException failure) {
-            // A pool whose first connection failed would otherwise linger holding a slot.
+        } catch (Throwable failure) {
+            // Close the pool even when the first borrow failed with an Error rather than an
+            // exception (a driver's static initialiser can fail, for instance). Otherwise the
+            // pool is never installed in `entries` yet keeps its reserved slot and connections,
+            // which nothing would ever close.
             pool.close();
             // The dispatcher reports the failure to the caller, but only the bridge can say how long
             // it spent failing, and a connect that failed after 30 s reads very differently from one
@@ -148,7 +201,13 @@ public final class ConnectionRegistry {
                     spec.connectionId(),
                     elapsedMillis(startNanos),
                     failure.getMessage());
-            throw failure;
+            if (failure instanceof SQLException sql) {
+                throw sql;
+            }
+            if (failure instanceof Error error) {
+                throw error;
+            }
+            throw (RuntimeException) failure;
         }
         long connectMillis = elapsedMillis(startNanos);
 
@@ -309,12 +368,48 @@ public final class ConnectionRegistry {
 
     /** Closes a connection and its pool. Returns {@code false} when it was not open. */
     public boolean close(String connectionId, String tenantId) {
-        Entry entry = entries.get(connectionId);
-        if (entry == null) {
-            return false;
+        while (true) {
+            Object lock = openLocks.computeIfAbsent(connectionId, id -> new Object());
+            synchronized (lock) {
+                if (openLocks.get(connectionId) != lock) {
+                    continue;
+                }
+                Entry entry = entries.get(connectionId);
+                if (entry == null) {
+                    // Drop the monitor for an id that is not open, so a long-lived server does
+                    // not keep one per id ever attempted.
+                    openLocks.remove(connectionId, lock);
+                    return false;
+                }
+                checkOwner(entry, tenantId);
+                boolean closed = closeUnchecked(connectionId);
+                if (closed) {
+                    openLocks.remove(connectionId, lock);
+                }
+                return closed;
+            }
         }
-        checkOwner(entry, tenantId);
-        return closeUnchecked(connectionId);
+    }
+
+    /**
+     * Closes one connection under its open/close monitor and drops the monitor.
+     *
+     * <p>Used by the bulk closers below. They cannot call {@link #closeUnchecked} directly: an
+     * {@code open} may be running concurrently for the same id, and closing underneath it would
+     * leave the freshly installed pool behind as the next overwrite's leak.
+     */
+    private boolean closeUnderLock(String connectionId) {
+        while (true) {
+            Object lock = openLocks.computeIfAbsent(connectionId, id -> new Object());
+            synchronized (lock) {
+                if (openLocks.get(connectionId) != lock) {
+                    continue;
+                }
+                boolean closed = closeUnchecked(connectionId);
+                openLocks.remove(connectionId, lock);
+                return closed;
+            }
+        }
     }
 
     private boolean closeUnchecked(String connectionId) {
@@ -345,7 +440,7 @@ public final class ConnectionRegistry {
         List<String> closedIds = new ArrayList<>();
         for (Map.Entry<String, Entry> candidate : entries.entrySet()) {
             if (affected.contains(candidate.getValue().spec.driverClassName())) {
-                if (closeUnchecked(candidate.getKey())) {
+                if (closeUnderLock(candidate.getKey())) {
                     closedIds.add(candidate.getKey());
                 }
             }
@@ -396,7 +491,7 @@ public final class ConnectionRegistry {
     /** Closes every connection. Called during bridge shutdown. */
     public void closeAll() {
         for (String connectionId : List.copyOf(entries.keySet())) {
-            closeUnchecked(connectionId);
+            closeUnderLock(connectionId);
         }
     }
 

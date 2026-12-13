@@ -40,6 +40,10 @@ public final class CsvExportTests {
         runner.test("an empty separator falls back to a comma", CsvExportTests::emptySeparatorFallsBack);
         runner.test("an unknown quoting name falls back to minimal", CsvExportTests::unknownQuotingFallsBack);
         runner.test("the BOM and the header are optional", CsvExportTests::bomAndHeaderAreOptional);
+        runner.test("a formula-like value is neutralised", CsvExportTests::formulaValuesAreNeutralised);
+        runner.test("a formula-like header is neutralised", CsvExportTests::formulaHeaderIsNeutralised);
+        runner.test("a plain value is not touched by formula neutralisation", CsvExportTests::plainValuesAreUntouched);
+        runner.test("binary is Base64 and not formula-neutralised", CsvExportTests::binaryStaysBase64);
     }
 
     // ------------------------------------------------------------------
@@ -126,6 +130,67 @@ public final class CsvExportTests {
         Assert.equal("a\r\n", without.text(), "neither");
     }
 
+    private static void formulaValuesAreNeutralised() throws IOException {
+        // A spreadsheet evaluates these on open; the apostrophe is the only thing that stops it, and
+        // quoting does not help because the quotes are stripped before evaluation.
+        record Case(String value, String expected) {
+        }
+        for (Case one : List.of(
+                new Case("=cmd|' /C calc'!A0", "'=cmd|' /C calc'!A0"),
+                new Case("+1", "'+1"),
+                new Case("@import", "'@import"),
+                new Case("-1", "'-1"),
+                new Case("\t=1+1", "'\t=1+1"),
+                new Case("\r=1+1", "\"'\r=1+1\""))) {
+            // The carriage return case is quoted as well because a bare CR breaks a CSV line; that is
+            // the existing quoting rule and the apostrophe is already in front of it.
+            Written written = write(options(",", CsvExport.Quoting.MINIMAL, false), List.of(one.value()));
+            Assert.equal(one.expected() + "\r\n", written.text(), "formula neutralisation of " + one.value());
+        }
+    }
+
+    private static void formulaHeaderIsNeutralised() throws IOException {
+        Path file = Files.createTempFile("csv-export-test-", ".csv");
+        try {
+            try (CsvExport exporter = new CsvExport(
+                    file, new CsvExport.Options(",", CsvExport.Quoting.MINIMAL, true, false, true))) {
+                exporter.begin(List.of(column("c1", "=cmd|' /C calc'!A0")));
+                exporter.row(new ArrayList<Object>(List.of("value")));
+                exporter.end();
+            }
+            Assert.equal("'=cmd|' /C calc'!A0\r\nvalue\r\n",
+                    Files.readString(file, StandardCharsets.UTF_8), "a comment used as the header");
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    private static void plainValuesAreUntouched() throws IOException {
+        Written written = write(options(",", CsvExport.Quoting.MINIMAL, false),
+                List.of("plain", "it's fine", "1.5e3 is a number", "x=y"));
+        Assert.equal("plain,it's fine,1.5e3 is a number,x=y\r\n",
+                written.text(), "values that are not formula-like are unchanged");
+    }
+
+    private static void binaryStaysBase64() throws IOException {
+        // 0xFB encodes to "+w==", which is Base64's one symbol that a spreadsheet would read as the
+        // start of a formula. An apostrophe here would corrupt the encoding for any decoder, and a
+        // "+..." cell can only produce a name error, never execute anything.
+        Path file = Files.createTempFile("csv-export-test-", ".csv");
+        try {
+            try (CsvExport exporter = new CsvExport(
+                    file, new CsvExport.Options(",", CsvExport.Quoting.MINIMAL, false, false, false))) {
+                exporter.begin(List.of(column("c1")));
+                exporter.row(new ArrayList<Object>(List.of(new byte[] {(byte) 0xFB})));
+                exporter.end();
+            }
+            Assert.equal("+w==\r\n", Files.readString(file, StandardCharsets.UTF_8),
+                    "binary is Base64 exactly as encoded");
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
     // ------------------------------------------------------------------
     // helpers
     // ------------------------------------------------------------------
@@ -158,7 +223,11 @@ public final class CsvExportTests {
     }
 
     private static ResultColumn column(String name) {
+        return column(name, null);
+    }
+
+    private static ResultColumn column(String name, String remarks) {
         return new ResultColumn(
-                name, name, null, null, null, null, "VARCHAR", Types.VARCHAR, 0, 0, true, "varchar");
+                name, name, null, null, null, remarks, "VARCHAR", Types.VARCHAR, 0, 0, true, "varchar");
     }
 }

@@ -1,6 +1,8 @@
 package com.opendbclient.bridge.export;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 
 import com.opendbclient.bridge.result.ResultColumn;
@@ -13,8 +15,10 @@ import com.opendbclient.bridge.result.ResultColumn;
  * buffering the result a non-option. A million-row export must cost a bounded amount of memory.
  *
  * <p>Values arrive already converted by {@link com.opendbclient.bridge.result.ValueConverter}, so
- * they are {@code null}, {@link String}, {@link Boolean}, {@link Number}, or a {@link List} for a
- * SQL array. Implementations decide how to render each of those for their format.
+ * they are {@code null}, {@link String}, {@link Boolean}, {@link Number}, a {@code byte[]} for
+ * binary, or a {@link List} for a SQL array. Implementations decide how to render each of those for
+ * their format, but the binary convention is shared: a text-oriented format writes Base64, and only
+ * SQL INSERT uses a native binary literal.
  */
 public interface ExportTarget extends AutoCloseable {
 
@@ -45,7 +49,13 @@ public interface ExportTarget extends AutoCloseable {
     @Override
     void close() throws IOException;
 
-    /** Renders a value as plain text, the form CSV and Excel need. */
+    /**
+     * Renders a value as plain text, the form CSV and Excel need.
+     *
+     * <p>Binary becomes Base64, which is the only representation that survives a text cell without
+     * corruption; a format that can do better (SQL INSERT's {@code X'...'}) does so in its own writer.
+     * This is the single place the convention is implemented so CSV and XLSX cannot disagree.
+     */
     static String renderText(Object value) {
         if (value == null) {
             return "";
@@ -55,6 +65,9 @@ public interface ExportTarget extends AutoCloseable {
         }
         if (value instanceof Boolean flag) {
             return flag ? "true" : "false";
+        }
+        if (value instanceof byte[] bytes) {
+            return Base64.getEncoder().encodeToString(bytes);
         }
         if (value instanceof List<?> array) {
             // A SQL array has no textual form of its own; JSON is unambiguous and readable.
@@ -68,6 +81,27 @@ public interface ExportTarget extends AutoCloseable {
             return text.append(']').toString();
         }
         return String.valueOf(value);
+    }
+
+    /**
+     * Converts a value into something JSON can carry for a JSON export.
+     *
+     * <p>Only binary needs changing: a {@code byte[]} has no JSON form, and writing it as an integer
+     * array would lose its meaning. Everything else keeps the type the JSON writer would give it, so a
+     * consumer can still compute on numbers and booleans.
+     */
+    static Object renderJsonValue(Object value) {
+        if (value instanceof byte[] bytes) {
+            return Base64.getEncoder().encodeToString(bytes);
+        }
+        if (value instanceof List<?> array) {
+            List<Object> converted = new ArrayList<>(array.size());
+            for (Object element : array) {
+                converted.add(renderJsonValue(element));
+            }
+            return converted;
+        }
+        return value;
     }
 
     /**

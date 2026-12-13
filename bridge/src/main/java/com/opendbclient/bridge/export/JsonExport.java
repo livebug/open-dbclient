@@ -27,6 +27,9 @@ import com.opendbclient.bridge.result.ResultColumn;
  * <p>Column names become keys. Two columns can legitimately share a name - {@code SELECT a.id, b.id}
  * is ordinary SQL - and a JSON object cannot hold the same key twice, so later duplicates are
  * suffixed. Losing a column silently would be worse than an ugly key.
+ *
+ * <p>Binary cells are written as Base64 strings. JSON has no byte type, and an array of integers
+ * would be a value no consumer would recognise as binary.
  */
 public final class JsonExport implements ExportTarget {
 
@@ -54,7 +57,10 @@ public final class JsonExport implements ExportTarget {
     public void row(List<Object> values) throws IOException {
         Map<String, Object> object = new LinkedHashMap<>(keys.length * 2);
         for (int i = 0; i < keys.length; i++) {
-            object.put(keys[i], i < values.size() ? values.get(i) : null);
+            // Binary has no JSON form; the shared renderer turns it into Base64 text so JSON and CSV
+            // agree on the convention instead of one of them writing an array of signed integers.
+            Object value = i < values.size() ? ExportTarget.renderJsonValue(values.get(i)) : null;
+            object.put(keys[i], value);
         }
 
         if (!firstRow) {

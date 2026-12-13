@@ -943,6 +943,23 @@ npm ci --offline --cache ../npm-cache
 完整步骤、内网里哪些功能不能用(如"从 Maven Central 下载驱动")、以及二开时的注意事项,
 见 **[docs/offline.md](docs/offline.md)**。
 
+### 离线 SQL 分析器(可选)
+
+`sql-analyzer --mode serve` 是一个**不连库、不联网**的旁路进程(见 [sql-analyzer.md](docs/sql-analyzer.md)),
+负责扩展自己做不到的语法/方言检查。默认关闭,打开后:
+
+| 能力 | 触发 | 说明 |
+|---|---|---|
+| Problems 诊断 | 编辑 SQL 文件(300ms 防抖) | `PARSE_ERROR` / `UNKNOWN_TABLE` / `UNKNOWN_COLUMN` 等;方言未知时不猜、不报 |
+| 写回 SQL 校验 | 结果网格复制 `INSERT/UPDATE/DELETE` 前 | 只查语法;2s 超时或进程不可用 → **放行**,不阻断复制 |
+
+打开方式:设置 `open-dbclient.analyzer.enabled` 为 `true`,并让 `open-dbclient.analyzer.path` 指向
+`sql-analyzer` 二进制(或放到扩展的 `resources/bin/<platform>/` 下)。命令面板里的
+`检查 SQL 分析器` 用于确认进程与协议是否就绪。
+
+降级是显式的:没有二进制、握手失败、方言未知、文件过大(>200k 字符)时,诊断**清空**而不是保留旧红点,
+其余功能不受影响。目前只诊断**当前活动文档**,不扫描整个工作区。
+
 ### 目录结构
 
 ```

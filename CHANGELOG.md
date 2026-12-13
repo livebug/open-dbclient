@@ -3,6 +3,46 @@
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/),格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.8.0] - 2026-12-13
+
+一次以「数据正确性、进程健壮性、协议契约」为主线的版本，同时接入离线 SQL 分析器的 P0 链路。
+
+### 新增
+
+- **字段补全带注释与表名**:列建议同时显示列名、表路径(`CUSTOMERS · c`)与数据库注释;新增
+  `intellisense.commentOnCompletion`(默认关闭),接受补全时把注释作为 `/* 注释 */` 一并插入,
+  并对 `*/` 与换行做转义
+- **协议契约单一真相源**:`contracts/bridge.json`(32 方法/4 事件/20 错误码)与
+  `contracts/analyzer.json`;`scripts/check-contracts.mjs` 对 TS 绑定、Java 常量与 handler、
+  smoke 调用做 24 项对拍,进入 `npm test`
+- **离线 SQL 分析器接入(P0)**:`AnalyzerClient`、写回 SQL 校验、诊断接入 Problems(300ms 防抖、
+  失败清空、旧结果丢弃);未安装时全部功能照常降级
+- **按能力切片**:`src/features/` 收拢 completion、result-writeback、metadata-tree、history、
+  variables、health、connection-form、query-execution、schema-inspect、export 共 10 片;
+  `queryCommands.ts` 从 1057 行降至 83 行
+- **功能测试体系**:VSCodium 集成测试 harness(DevTools 截图)、SQLite + H2 双 fixture、
+  58 条用例清单,`npm run test:integration`
+- **多租户隔离**:query 的结果/取消/关闭/导出/列表按 `tenantId` 鉴权(stdio 行为不变)
+
+### 修复
+
+- **导出无损**:BLOB/CLOB/超长文本不再以占位符或截断值落盘;CSV 中和公式注入
+- **DDL 不再重复生成主键索引**;结果文件并发读改用绝对定位 + pin
+- **写回标识列按列名重映射**,结果换列序后不再产生错误的 WHERE
+- **预览/导出/自定义动作带 catalog**,MySQL/SQL Server 不再命中同名的默认库对象
+- **桥生命周期**:stdio 流错误不再崩扩展宿主;stop/start 串行化;`requestIfReady`;
+  启动失败立即 `failed`;自动重启预算稳定 10 秒后才清零
+- **连接与 RPC**:`connection.open` 按 id 原子化,并发不再泄漏连接池;池 `Error` 回滚槽位;
+  RPC 帧上限 16 MiB 与可寻址坏帧错误;`connection.close` 先鉴权后副作用
+- **补全缓存**:列读取失败不再缓存为空;分片部分失败 60 秒重试;断连后丢弃旧发布
+- 查询历史记录替换变量前的原文;DDL 后补全缓存同步失效;连接档案写入串行化
+- 结果面板释放竞态、面板容器 id 兼容 VSCodium 1.143
+
+### 变更
+
+- 打包排除 `testdata/` 与 `contracts/`,VSIX 20 文件
+- `npm test` 纳入 `lint` 与契约检查
+
 ## [0.7.2] - 2026-10-23
 
 修 0.7.1 上补全在慢库 / 大库上退化成“只有关键字”的问题。

@@ -48,7 +48,7 @@
       ],
       "panel": [
         {
-          "id": "open-dbclient.panel",
+          "id": "open-dbclient-panel",
           "title": "%viewContainer.title%",
           "icon": "media/icon/database.svg"
         }
@@ -67,7 +67,7 @@
           "icon": "media/icon/history.svg"
         }
       ],
-      "open-dbclient.panel": [
+      "open-dbclient-panel": [
         {
           "id": "open-dbclient.variables",
           "name": "%view.variables%",
@@ -381,7 +381,7 @@
       "view/item/context": [
         {
           "command": "open-dbclient.connect",
-          "when": "view == open-dbclient.connections && viewItem == connection.disconnected",
+          "when": "view == open-dbclient.connections && (viewItem == connection.disconnected || viewItem == connection.error)",
           "group": "inline@1"
         },
         {
@@ -416,17 +416,17 @@
         },
         {
           "command": "open-dbclient.duplicateConnection",
-          "when": "view == open-dbclient.connections && viewItem == connection.disconnected",
+          "when": "view == open-dbclient.connections && (viewItem == connection.disconnected || viewItem == connection.error)",
           "group": "1_modify@2"
         },
         {
           "command": "open-dbclient.testConnection",
-          "when": "view == open-dbclient.connections && viewItem == connection.disconnected",
+          "when": "view == open-dbclient.connections && (viewItem == connection.disconnected || viewItem == connection.error)",
           "group": "1_modify@3"
         },
         {
           "command": "open-dbclient.deleteConnection",
-          "when": "view == open-dbclient.connections && viewItem == connection.disconnected",
+          "when": "view == open-dbclient.connections && (viewItem == connection.disconnected || viewItem == connection.error)",
           "group": "1_modify@4"
         },
         {
@@ -835,10 +835,12 @@
     "pretest": "npm run compile && npm run bridge:compile",
     "docs": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-docs.mjs",
     "i18n": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-i18n.mjs",
-    "checks": "npm run docs && npm run i18n",
-    "test": "npm run typecheck && npm run checks && npm run bridge:test && npm run test:unit",
+    "contracts": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-contracts.mjs",
+    "checks": "npm run docs && npm run i18n && npm run contracts",
+    "test": "npm run typecheck && npm run lint && npm run checks && npm run bridge:test && npm run test:unit",
     "bridge:test": "node scripts/build-bridge.mjs --test",
     "test:unit": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"src/**/*.test.ts\"",
+    "test:integration": "node scripts/integration/run.mjs",
     "smoke": "node scripts/smoke-test.mjs",
     "verify": "npm test && npm run bridge:compile && npm run smoke --",
     "icon": "node scripts/make-icon.mjs",

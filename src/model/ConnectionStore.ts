@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import * as vscode from 'vscode';
 
 import { t } from '../util/i18n';
-import { log } from '../util/logger';
+import { describeError, log } from '../util/logger';
 import {
   normalizeProfile,
   profileLabel,
@@ -104,34 +104,51 @@ export class ConnectionStore implements vscode.Disposable {
   }
 
   async add(draft: ConnectionProfileDraft): Promise<ConnectionProfile> {
-    const profile: ConnectionProfile = { ...draft, id: draft.id ?? randomUUID() } as ConnectionProfile;
-    this.profiles = [...this.profiles, profile];
-    await this.persist();
-    log.info(t("Added connection '{0}'", profileLabel(profile)));
-    return profile;
+    return this.enqueue(async () => {
+      const previous = this.profiles;
+      const profile: ConnectionProfile = { ...draft, id: draft.id ?? randomUUID() } as ConnectionProfile;
+      this.profiles = [...previous, profile];
+      await this.commit(previous);
+      log.info(t("Added connection '{0}'", profileLabel(profile)));
+      return profile;
+    });
   }
 
   async update(draft: ConnectionProfileDraft & { id: string }): Promise<ConnectionProfile> {
-    const existing = this.find(draft.id);
-    if (!existing) {
-      throw new Error(t("No saved connection with id '{0}'", draft.id));
-    }
-    const updated = { ...existing, ...draft } as ConnectionProfile;
-    this.profiles = this.profiles.map((profile) => (profile.id === updated.id ? updated : profile));
-    await this.persist();
-    log.info(t("Updated connection '{0}'", profileLabel(updated)));
-    return updated;
+    return this.enqueue(async () => {
+      const existing = this.find(draft.id);
+      if (!existing) {
+        throw new Error(t("No saved connection with id '{0}'", draft.id));
+      }
+      const previous = this.profiles;
+      const updated = { ...existing, ...draft } as ConnectionProfile;
+      this.profiles = previous.map((profile) => (profile.id === updated.id ? updated : profile));
+      await this.commit(previous);
+      log.info(t("Updated connection '{0}'", profileLabel(updated)));
+      return updated;
+    });
   }
 
   async remove(id: string): Promise<void> {
-    const existing = this.find(id);
-    if (!existing) {
-      return;
-    }
-    this.profiles = this.profiles.filter((profile) => profile.id !== id);
-    await this.deletePassword(id);
-    await this.persist();
-    log.info(t("Removed connection '{0}'", profileLabel(existing)));
+    return this.enqueue(async () => {
+      const existing = this.find(id);
+      if (!existing) {
+        return;
+      }
+      const previous = this.profiles;
+      this.profiles = previous.filter((profile) => profile.id !== id);
+      await this.commit(previous);
+      // The stored password is deleted only after the removal is durable: if writing the file fails,
+      // the connection is still there exactly as it was, and so is its credential. A failure here
+      // leaves an unused secret behind, which is harmless and must not turn the removal into a
+      // reported failure after the file already succeeded.
+      try {
+        await this.deletePassword(id);
+      } catch (error) {
+        log.debug(`Could not delete the stored password of '${id}': ${describeError(error)}`);
+      }
+      log.info(t("Removed connection '{0}'", profileLabel(existing)));
+    });
   }
 
   // ------------------------------------------------------------------
@@ -170,8 +187,43 @@ export class ConnectionStore implements vscode.Disposable {
   // storage
   // ------------------------------------------------------------------
 
+  /** Serialises writes, so two saves cannot race for the same temporary file. */
+  private persistChain: Promise<void> = Promise.resolve();
+
   storagePath(): string {
     return join(this.context.globalStorageUri.fsPath, STORAGE_FILE);
+  }
+
+  /**
+   * Runs a mutation after every earlier one has finished.
+   *
+   * The whole mutation is queued rather than only the file write, because the snapshot a rollback
+   * restores has to describe the state the write started from - and that is only true when no other
+   * mutation changed `profiles` in between.
+   */
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.persistChain.then(work, work);
+    // A failed save must not block every later one, so the chain itself always settles.
+    this.persistChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  /**
+   * Writes the current profiles and restores the snapshot when the write fails.
+   *
+   * Commands read the in-memory list, so leaving it changed after a failed save would show connections
+   * that are not on disk - and the next successful save would then persist them after all.
+   */
+  private async commit(previous: readonly ConnectionProfile[]): Promise<void> {
+    try {
+      await this.persist();
+    } catch (error) {
+      this.profiles = [...previous];
+      throw error;
+    }
   }
 
   /**
@@ -179,12 +231,14 @@ export class ConnectionStore implements vscode.Disposable {
    *
    * A rename is used rather than writing in place so an interrupted write leaves the previous file
    * intact. Losing saved connections to a crash during save would be a nasty surprise, and the
-   * window between truncate and write is real.
+   * window between truncate and write is real. The temporary name is unique per write: the queue
+   * serialises this window, but another VS Code window can be saving the same file, and a shared
+   * temporary path would make the two renames collide.
    */
   private async persist(): Promise<void> {
     const startedAt = Date.now();
     const file = this.storagePath();
-    const temporary = `${file}.tmp`;
+    const temporary = `${file}.${randomUUID()}.tmp`;
     const payload = JSON.stringify(
       {
         version: STORAGE_VERSION,

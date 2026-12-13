@@ -303,18 +303,25 @@ public final class QueryRegistry implements AutoCloseable {
             return;
         }
 
-        List<QueryResultStore> candidates = new ArrayList<>(results.values());
-        candidates.removeIf((store) -> store.isClosed() || store.queryId().equals(justStored));
+        // Entries rather than values: release() is keyed by the map key, and relying on every store's
+        // own queryId matching its key would turn a naming mismatch into a silent no-op eviction.
+        List<Map.Entry<String, QueryResultStore>> candidates = new ArrayList<>(results.entrySet());
+        // A pinned store is being read right now (an export is streaming it). Closing it to free bytes
+        // would turn that export into an error halfway through the file, so pinned results are not
+        // eviction candidates; the budget is allowed to stay exceeded rather than break a live read.
+        candidates.removeIf((entry) -> entry.getValue().isClosed()
+                || entry.getKey().equals(justStored)
+                || entry.getValue().isPinned());
         // Oldest access first: the result nobody has looked at for longest is the safest to drop.
-        candidates.sort(Comparator.comparingLong((store) -> store.meta().lastAccessedMillis()));
+        candidates.sort(Comparator.comparingLong((entry) -> entry.getValue().meta().lastAccessedMillis()));
 
-        for (QueryResultStore store : candidates) {
+        for (Map.Entry<String, QueryResultStore> entry : candidates) {
             if (total <= maxCacheBytes) {
                 break;
             }
-            long freed = store.byteCount();
-            Log.debug("Evicting result '%s' (%d bytes) to stay within the cache budget", store.queryId(), freed);
-            release(store.queryId());
+            long freed = entry.getValue().byteCount();
+            Log.debug("Evicting result '%s' (%d bytes) to stay within the cache budget", entry.getKey(), freed);
+            release(entry.getKey());
             total -= freed;
         }
 

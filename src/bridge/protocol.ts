@@ -76,6 +76,8 @@ export const ErrorCodes = {
   transactionActive: 'TRANSACTION_ACTIVE',
   transactionNotFound: 'TRANSACTION_NOT_FOUND',
   transactionTimeout: 'TRANSACTION_TIMEOUT',
+  unauthorized: 'UNAUTHORIZED',
+  forbidden: 'FORBIDDEN',
   sql: 'SQL_ERROR',
   queryCancelled: 'QUERY_CANCELLED',
   queryNotFound: 'QUERY_NOT_FOUND',
@@ -317,6 +319,26 @@ export interface QueryExportResult {
   rows: number;
   bytes: number;
   elapsedMillis: number;
+}
+
+/**
+ * Parameters for `query.export`.
+ *
+ * Mirrors `ExportHandlers.export` in the bridge. `quote` is the driver's identifier quote character:
+ * the bridge quotes the identifiers it writes into generated `INSERT` statements with it, so a column
+ * whose name needs quoting still loads back. `tableName` is taken verbatim, because the caller has
+ * already quoted it for the same database.
+ */
+export interface QueryExportParams extends Record<string, unknown> {
+  connectionId?: string;
+  queryId?: string;
+  sql?: string;
+  format: string;
+  filePath: string;
+  tableName?: string;
+  options?: Record<string, unknown>;
+  /** The driver's identifier quote character, absent when the database cannot quote at all. */
+  quote?: string;
 }
 
 export interface ProcessorUsage {

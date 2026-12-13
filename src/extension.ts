@@ -14,8 +14,8 @@ import { SqlEditorBinding } from './service/SqlEditorBinding';
 import { DatabaseTreeProvider } from './tree/DatabaseTreeProvider';
 import { HistoryTreeProvider } from './tree/HistoryTreeProvider';
 import { HealthMonitor } from './health/HealthMonitor';
-import { MetadataCache } from './sql/metadataCache';
-import { SqlCompletionProvider } from './sql/completionProvider';
+import { MetadataCache } from './features/completion/metadataCache';
+import { SqlCompletionProvider } from './features/completion/completionProvider';
 import { SqlCodeLensProvider } from './sql/codeLensProvider';
 import { VariableService } from './service/VariableService';
 import { VariablesView } from './webview/VariablesView';
@@ -373,7 +373,7 @@ async function applyBridgeConfiguration(dependencies: CommandDependencies): Prom
  */
 const ResultPanelBridgeHook = {
   closePanels(): void {
-    void import('./webview/ResultPanel')
+    void import('./features/result-writeback/ResultPanel')
       .then((module) => module.ResultPanel.closeAll())
       .catch((error: unknown) => log.debug(`Closing result panels failed: ${describeError(error)}`));
   },

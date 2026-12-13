@@ -5,9 +5,11 @@ import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.opendbclient.bridge.conn.MetadataSupport;
 import com.opendbclient.bridge.json.Json;
@@ -150,8 +152,12 @@ public final class DdlBuilder {
         }
 
         List<String> primaryKey = new ArrayList<>();
+        // Kept unquoted as well: the index listing names the same columns bare, and comparing the
+        // quoted form there would never match.
+        List<String> primaryKeyColumns = new ArrayList<>();
         for (ColumnInfo column : columns) {
             if (column.primaryKey()) {
+                primaryKeyColumns.add(column.name());
                 primaryKey.add(identifier(quote, column.name()));
             }
         }
@@ -177,7 +183,7 @@ public final class DdlBuilder {
         ddl.append(')');
 
         if (options.includeIndexes()) {
-            appendIndexes(ddl, connection, catalog, schema, table, quote);
+            appendIndexes(ddl, connection, catalog, schema, table, quote, primaryKeyColumns);
         }
         return ddl.toString();
     }
@@ -290,6 +296,9 @@ public final class DdlBuilder {
      * <p>These live outside the table body because index syntax is far from uniform: MySQL inlines
      * {@code KEY ...} clauses, PostgreSQL wants a separate {@code CREATE INDEX}, and the JDBC
      * metadata does not say which form the original used.
+     *
+     * @param primaryKeyColumns unquoted primary key columns, in key order, used to drop the index the
+     *                          primary key constraint already created
      */
     private static void appendIndexes(
             StringBuilder ddl,
@@ -297,34 +306,75 @@ public final class DdlBuilder {
             String catalog,
             String schema,
             String table,
-            String quote) {
+            String quote,
+            List<String> primaryKeyColumns) {
 
-        List<IndexInfo> indexes = new ArrayList<>();
+        List<IndexInfo> indexes;
         try {
             indexes = MetadataProvider.indexes(connection, catalog, schema, table);
         } catch (SQLException | RuntimeException failure) {
             Log.debug("index listing failed for %s: %s", table, failure.getMessage());
-        }
-        if (indexes.isEmpty()) {
             return;
         }
 
-        // Rebuild index -> ordered columns.
-        Map<String, List<IndexInfo>> grouped = new LinkedHashMap<>();
-        for (IndexInfo index : indexes) {
-            if (index.name() == null || index.name().isBlank()) {
-                continue;
-            }
-            grouped.computeIfAbsent(index.name(), ignored -> new ArrayList<>()).add(index);
-        }
-        if (grouped.isEmpty()) {
+        List<String> statements = indexStatements(indexes, primaryKeyColumns, schema, table, quote);
+        if (statements.isEmpty()) {
             return;
         }
 
         ddl.append(";\n\n-- Indexes\n");
+        for (String statement : statements) {
+            ddl.append(statement).append('\n');
+        }
+
+        // Trailing newline from the loop leaves a stray blank; trim to keep the view tidy.
+        while (ddl.length() > 0 && ddl.charAt(ddl.length() - 1) == '\n') {
+            ddl.setLength(ddl.length() - 1);
+        }
+    }
+
+    /**
+     * Builds the {@code CREATE INDEX} statements for one table's index metadata.
+     *
+     * <p>Two corrections are applied here rather than in the writer:
+     *
+     * - <b>The primary key's own index is dropped.</b> {@code getIndexInfo} reports the index backing
+     *   a primary key like any other unique index, and the table body already contains
+     *   {@code PRIMARY KEY (...)}. Emitting it again produces a {@code CREATE UNIQUE INDEX} for a name
+     *   most databases already own, so a script generated this way always fails on its first index.
+     *   The match is on the column set, not the name, because drivers name it inconsistently
+     *   ({@code xxx_pkey}, {@code PRIMARY}, a source-specific label).
+     * - <b>Sort direction is preserved.</b> {@code getIndexInfo} reports {@code ASC_OR_DESC} and the
+     *   metadata already carried it, but only the column list used to be emitted - a descending index
+     *   silently became ascending.
+     *
+     * <p>Package-private and free of JDBC so the rules above can be tested without a database.
+     */
+    static List<String> indexStatements(
+            List<IndexInfo> indexes,
+            List<String> primaryKeyColumns,
+            String schema,
+            String table,
+            String quote) {
+
+        Map<String, List<IndexInfo>> grouped = new LinkedHashMap<>();
+        for (IndexInfo index : indexes) {
+            if (index == null || index.name() == null || index.name().isBlank()) {
+                continue;
+            }
+            grouped.computeIfAbsent(index.name(), ignored -> new ArrayList<>()).add(index);
+        }
+
+        Set<String> primaryKey = primaryKeyColumns == null ? Set.of() : new HashSet<>(primaryKeyColumns);
+        List<String> statements = new ArrayList<>(grouped.size());
         for (List<IndexInfo> columns : grouped.values()) {
             IndexInfo first = columns.get(0);
             columns.sort((a, b) -> Integer.compare(a.ordinal(), b.ordinal()));
+
+            if (first.unique() && !primaryKey.isEmpty() && sameColumnSet(columns, primaryKey)) {
+                Log.debug("Skipping index '%s': it is the primary key's own index", first.name());
+                continue;
+            }
 
             StringBuilder statement = new StringBuilder("CREATE ");
             if (first.unique()) {
@@ -337,16 +387,30 @@ public final class DdlBuilder {
                     statement.append(", ");
                 }
                 statement.append(identifier(quote, columns.get(i).columnName()));
+                String direction = columns.get(i).ascending();
+                // "A" is the driver's normal form and standard SQL's default, so only a genuine
+                // descending direction needs spelling out.
+                if (direction != null && !direction.isBlank() && !"A".equalsIgnoreCase(direction)) {
+                    statement.append(" DESC");
+                }
             }
-            statement.append(");");
-            ddl.append(statement).append('\n');
+            statements.add(statement.append(");").toString());
         }
+        return statements;
+    }
 
-        // Trailing newline from the loop leaves a stray blank; trim to keep the view tidy.
-        while (ddl.length() > 0 && ddl.charAt(ddl.length() - 1) == '\n') {
-            ddl.setLength(ddl.length() - 1);
+    /** Whether an index covers exactly the primary key's columns, regardless of order. */
+    private static boolean sameColumnSet(List<IndexInfo> indexColumns, Set<String> primaryKeyColumns) {
+        if (indexColumns.size() != primaryKeyColumns.size()) {
+            return false;
         }
-        return;
+        Set<String> indexColumnNames = new HashSet<>(indexColumns.size() * 2);
+        for (IndexInfo column : indexColumns) {
+            if (column.columnName() == null || !indexColumnNames.add(column.columnName())) {
+                return false;
+            }
+        }
+        return indexColumnNames.equals(primaryKeyColumns);
     }
 
     /**

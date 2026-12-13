@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 import * as vscode from 'vscode';
@@ -12,6 +12,26 @@ import { describeError, log } from '../util/logger';
 
 /** Where Maven Central lives. Drivers are fetched from here on request. */
 const MAVEN_CENTRAL = 'https://repo1.maven.org/maven2';
+
+/** The host a download must still be coming from after redirects. */
+const MAVEN_HOST = new URL(MAVEN_CENTRAL).hostname;
+
+/**
+ * How long one Maven Central download may take.
+ *
+ * `fetch` has no timeout of its own, so without this a stalled connection leaves the progress notification
+ * spinning for the rest of the session with no way to cancel it.
+ */
+const DOWNLOAD_TIMEOUT_MS = 120_000;
+
+/**
+ * Largest jar accepted from Maven Central.
+ *
+ * A JDBC driver jar is a handful of MiB even with its shaded dependencies, so anything beyond this is not
+ * the artifact that was asked for - most likely an error page served with a 200, or a redirect to
+ * something that is not a jar. The ceiling is what keeps a wrong URL from being buffered into memory.
+ */
+const MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;
 
 /** Guard against scanning a directory that turns out to be a whole disk. */
 const MAX_JARS = 200;
@@ -303,19 +323,25 @@ export class DriverManager implements vscode.Disposable {
           progress.report({ message: fileName });
 
           const url = `${MAVEN_CENTRAL}/${group.replace(/\./g, '/')}/${artifact}/${version}/${fileName}`;
+          const target = join(folder, fileName);
           try {
-            const response = await fetch(url);
-            if (!response.ok) {
-              throw new Error(
-                t('Maven Central responded with {0} {1}', response.status, response.statusText),
+            if (await isFile(target)) {
+              // Asked before the download, not after: replacing a jar that is in use is the user's call, and
+              // checking first means a refused replace costs nothing.
+              const answer = await vscode.window.showWarningMessage(
+                t('{0} is already in the driver folder. Replace it?', fileName),
+                { modal: true },
+                t('Replace'),
               );
+              if (answer !== t('Replace')) {
+                continue;
+              }
             }
-            const bytes = new Uint8Array(await response.arrayBuffer());
-            const target = join(folder, fileName);
-            await writeFile(target, bytes);
+
+            const bytes = await downloadJar(url, target);
             downloaded.push(target);
             log.info(
-              t('Downloaded {0} ({1} KiB) from {2}', fileName, (bytes.length / 1024).toFixed(0), url),
+              t('Downloaded {0} ({1} KiB) from {2}', fileName, (bytes / 1024).toFixed(0), url),
             );
           } catch (error) {
             log.error(error, t('Could not download {0}', request));
@@ -355,6 +381,77 @@ export class DriverManager implements vscode.Disposable {
       subscription.dispose();
     }
     this.emitter.dispose();
+  }
+}
+
+/**
+ * Fetches one jar from Maven Central and writes it into place.
+ *
+ * Three guarantees beyond a plain `fetch` + `writeFile`:
+ *
+ * - **The response is bounded in time and size.** A stalled connection otherwise leaves the progress
+ *   notification spinning for the session, and `arrayBuffer()` would buffer however much the server sends.
+ * - **Redirects may not leave Maven Central.** A redirect is legitimate (the CDN serves the same artifact),
+ *   but a redirect to another host means the bytes are no longer the artifact that was asked for.
+ * - **The file appears atomically.** Written to `${target}.download` and renamed: a half-written jar in the
+ *   driver folder is worse than no jar, because it is scanned and reported as a corrupt driver on every
+ *   start. The temporary name does not end in `.jar`, so a crash between the two steps leaves it ignored.
+ *
+ * @returns the number of bytes written
+ */
+async function downloadJar(url: string, target: string): Promise<number> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+  if (!response.ok) {
+    throw new Error(
+      t('Maven Central responded with {0} {1}', response.status, response.statusText),
+    );
+  }
+
+  const finalUrl = new URL(response.url);
+  if (finalUrl.hostname !== MAVEN_HOST) {
+    throw new Error(
+      t('The download was redirected away from Maven Central (to {0})', finalUrl.hostname),
+    );
+  }
+
+  const body = response.body;
+  if (!body) {
+    throw new Error(t('Maven Central returned an empty response for {0}', url));
+  }
+
+  const temporary = `${target}.download`;
+  try {
+    const file = await open(temporary, 'w');
+    let bytes = 0;
+    try {
+      const reader = body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        bytes += value.byteLength;
+        if (bytes > MAX_DOWNLOAD_BYTES) {
+          await reader.cancel().catch(() => undefined);
+          throw new Error(
+            t(
+              'The download exceeded the {0} MiB limit and was cancelled',
+              Math.round(MAX_DOWNLOAD_BYTES / (1024 * 1024)),
+            ),
+          );
+        }
+        await file.write(value);
+      }
+    } finally {
+      await file.close();
+    }
+    await rename(temporary, target);
+    return bytes;
+  } catch (error) {
+    // Clean up the partial file: it is not a jar, but it would still be scanned. A failure to remove it must
+    // not hide the reason the download failed.
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
   }
 }
 

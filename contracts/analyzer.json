@@ -1,0 +1,98 @@
+{
+  "protocol": "open-dbclient.analyzer",
+  "version": 1,
+  "transport": {
+    "framing": "ndjson",
+    "default": "stdio child process (sql-analyzer --mode serve)",
+    "lifecycle": "one process per window; the extension degrades to local SQL scanning when absent"
+  },
+  "notes": [
+    "Specification for the Go analyzer boundary described in docs/sql-analyzer.md.",
+    "There is no client implementation yet: this file is what the future AnalyzerClient and the",
+    "Go `--mode serve` handler must both implement. scripts/check-contracts.mjs already holds the",
+    "document and this file together, so the protocol cannot drift while the two sides are built.",
+    "Field names are part of the contract because the payloads are greenfield: unlike the bridge,",
+    "there is no existing TypeScript interface to anchor them to."
+  ],
+  "methods": [
+    {
+      "name": "system.ping",
+      "direction": "client->server",
+      "params": [],
+      "result": ["pong"]
+    },
+    {
+      "name": "system.info",
+      "direction": "client->server",
+      "params": [],
+      "result": ["name", "version", "protocolVersion", "dialects", "pid"]
+    },
+    {
+      "name": "system.shutdown",
+      "direction": "client->server",
+      "params": [],
+      "result": []
+    },
+    {
+      "name": "analyzer.initialize",
+      "direction": "client->server",
+      "params": ["protocolVersion", "workspaceRoot"],
+      "result": ["ready", "protocolVersion", "version", "dialects"]
+    },
+    {
+      "name": "catalog.upsert",
+      "direction": "client->server",
+      "params": ["connectionId", "tables"],
+      "result": []
+    },
+    {
+      "name": "catalog.clear",
+      "direction": "client->server",
+      "params": ["connectionId"],
+      "result": []
+    },
+    {
+      "name": "analyzer.analyze",
+      "direction": "client->server",
+      "params": ["text", "dialect", "connectionId", "textHash"],
+      "result": ["textHash", "diagnostics", "scopes", "requires", "lineage"]
+    },
+    {
+      "name": "analyzer.validate",
+      "direction": "client->server",
+      "params": ["text", "dialect"],
+      "result": ["valid", "diagnostics"]
+    },
+    {
+      "name": "analyzer.lineage",
+      "direction": "client->server",
+      "params": ["text", "dialect", "connectionId"],
+      "result": ["nodes", "edges"]
+    },
+    {
+      "name": "analyzer.repoScan",
+      "direction": "client->server",
+      "params": ["root", "dialect"],
+      "result": ["files", "durationMillis"]
+    },
+    {
+      "name": "analyzer.query",
+      "direction": "client->server",
+      "params": ["kind", "target", "direction"],
+      "result": ["nodes", "edges"]
+    }
+  ],
+  "events": [
+    { "name": "ready", "summary": "handshake completed; dialects and version follow" },
+    { "name": "log", "summary": "diagnostic line for the output channel" },
+    { "name": "progress", "summary": "repoScan progress" },
+    { "name": "diagnostics", "summary": "push after an edit when the client asked for push mode" }
+  ],
+  "errorCodes": [
+    { "code": "PARSE_ERROR", "summary": "the SQL could not be parsed" },
+    { "code": "UNKNOWN_DIALECT", "summary": "the requested dialect is not compiled in" },
+    { "code": "PROTOCOL_MISMATCH", "summary": "initialize carried an unsupported protocolVersion" },
+    { "code": "TOO_LARGE", "summary": "payload exceeded the analyzer's size limit" },
+    { "code": "TIMEOUT", "summary": "analysis exceeded its deadline" }
+  ]
+}

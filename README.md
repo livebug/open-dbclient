@@ -299,7 +299,7 @@ WHERE created_at >= ${V_DATE}
 | 占位符 | 展开成 |
 |---|---|
 | `${table}` `${schema}` `${catalog}` | 名字本身,如 `orders`、`public` |
-| `${qualified}` | `模式.表`,没有模式时就是表名(不会出现开头的点) |
+| `${qualified}` | `[目录.]模式.表`,没有模式时就是表名(不会出现开头的点);**驱动真的在 catalog 里读表时**(MySQL / SQL Server)才会带上 catalog |
 | `${column}` | 列名;**只在你从列上触发时存在** |
 | `${remark}` | 对象自己的注释:表上是表注释,列上是列注释 |
 | `${connectionName}` | 连接在树上的显示名(不是数据库名) |
@@ -516,7 +516,8 @@ WHERE created_at >= ${V_DATE}
 | 需要标识符的位置 | `${quotedTable}` `${quotedSchema}` `${quotedCatalog}` `${quotedQualified}` `${quotedColumn}` | 用数据库上报的引号字符包裹 |
 
 搞反了的后果:`pg_get_tabledef('${quotedQualified}')` 会去找一张**名字里带引号**的表,不报语法错,只是找不到。
-`${qualified}` 在没有 schema 的库上不会产生开头的点(`DESC .table` 那种)。
+`${qualified}` 在没有 schema 的库上不会产生开头的点(`DESC .table` 那种);**驱动使用 catalog 时包含 catalog**
+(MySQL / SQL Server 会拼成 `库.模式.表`),PostgreSQL / openGauss 的 catalog 参数被驱动忽略,所以不会多出这一段。
 
 结果的展示方式:数据库返回**一个单元格**就打开成文本(PostgreSQL 那种一长串 `CREATE TABLE` 在网格单元里
 得双击才能看),否则开结果网格(`DESC` 返回的是多行多列)。文本里会带上实际执行的 SQL,便于回溯是哪条规则生效了。
@@ -882,9 +883,20 @@ npm run icon            # 重新生成扩展图标   → media/icon/icon.png
 ### 测试
 
 ```bash
-npm test        # 类型检查 + 文档/文案检查 + 77 项 Java 测试 + 225 项 TS 单测(无需数据库)
+npm test        # 类型检查 + lint + 文档/文案检查 + 127 项 Java 测试 + 261 项 TS 单测(无需数据库)
 npm run verify  # 上面全部 + 构建桥 + 冒烟检查
 ```
+
+上面的测试都在进程内跑,不验证 VS Code 的命令注册、结果面板和虚拟文档。要验证这些,
+需要本机装有 VSCodium(或 VS Code)与 JDK,再把一个含 SQLite 驱动的目录传进去:
+
+```bash
+npm run test:integration -- --drivers /path/to/jdbc-drivers
+```
+
+它会在一个临时用户目录里起一个真实的 VSCodium 窗口,加载本仓库为开发扩展,用预置的
+SQLite 连接跑一遍:命令注册、SQL 文件绑定与执行、结果 webview、DDL/列清单、健康报告、
+New Query。临时目录在 `.build/integration`,失败后可直接查看。
 
 冒烟检查需要一个放了驱动的目录。不传目录时它会打印提示并**直接跳过**(退出码 0),
 所以别把它当成跑过了 —— 想真正跑那 131 项检查要这样:
@@ -945,16 +957,34 @@ bridge/src/main/java/com/opendbclient/bridge/
 └── handler/    RPC 方法实现
 
 src/
+├── features/   按能力切片:一个目录自带它的面板/服务/命令辅助
+│   ├── completion/        补全上下文、元数据缓存、预取计划、限定名
+│   └── result-writeback/  结果网格面板、写回语句、行标识(identity)
 ├── bridge/     桥进程客户端(帧解析、请求关联、Java 探测、进程生命周期)
 ├── model/      连接档案与存储、驱动属性文本的解析
 ├── driver/     驱动发现/下载
 ├── service/    连接、元数据、导出、历史、模板、变量
-├── sql/        SQL 上下文分析、补全、变量替换、code lens、结果写回语句
+├── sql/        元数据规则与行解析、code lens、脚本变量、动作模板
 ├── tree/       连接树、历史树
-├── webview/    结果网格、连接表单、变量视图
-├── commands/   命令注册
+├── webview/    连接表单、变量视图、webview 消息类型
+├── commands/   命令注册(组合层:把 features 与 core 接起来)
 └── util/       日志、SQL 语句切分、虚拟文档、文案目录(i18n)
 ```
+
+`features/` 是这次拆分的方向:按"一个用户可见能力"聚合,而不是按技术类型摊平。迁移是逐片进行的,
+其余能力(补全、元数据树、连接表单、变量、历史、健康)暂时仍按类型存放;每迁一片都要求
+`npm test` 与 VSCodium 功能测试保持全绿。命令注册留在 `commands/` 作为组合层,避免能力之间互相 import。
+
+
+### 契约(contracts/)
+
+桥协议的名字被手抄了三份:TypeScript 绑定、Java 常量、端到端脚本。`contracts/` 是这份名单的
+唯一出处,`npm run contracts` 把每一份副本与它对拍 —— 任何一边加了方法、改了错误码而另一边
+没跟上,`npm test` 直接失败。分析器(Go)的协议也以同样方式先固定下来,等实现时两端都照它写。
+
+改协议时:先改 `contracts/*.json`,再改三处副本,最后跑检查。字段级 schema 不在这里重复:
+桥的 payload 以 `src/bridge/protocol.ts` 的接口为准(契约只钉住接口名),分析器是新协议所以
+契约里直接带字段表。细节与检查器读的文件见 **[contracts/README.md](contracts/README.md)**。
 
 ---
 

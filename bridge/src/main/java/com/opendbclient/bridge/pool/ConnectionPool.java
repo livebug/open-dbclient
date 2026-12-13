@@ -162,20 +162,27 @@ public final class ConnectionPool implements AutoCloseable {
                         checkedOut.put(connection, entry);
                     }
                     return activate(entry, waitStartNanos);
-                } catch (SQLException failure) {
+                } catch (Throwable failure) {
+                    // Errors must release the reserved slot exactly like exceptions do. A driver
+                    // whose static initialiser fails throws NoClassDefFoundError or
+                    // ExceptionInInitializerError from create(); an OutOfMemoryError while
+                    // allocating the connection is plausible too. Leaving `total` incremented on
+                    // those paths permanently shrinks the pool, and with maxSize 1 every later
+                    // borrow would wait out its timeout on a slot no connection will ever occupy.
                     connectFailures.incrementAndGet();
                     synchronized (lock) {
                         total--;
                         lock.notifyAll();
                     }
-                    throw failure;
-                } catch (RuntimeException failure) {
-                    connectFailures.incrementAndGet();
-                    synchronized (lock) {
-                        total--;
-                        lock.notifyAll();
+                    // Rethrow untouched: wrapping an Error in SQLException would hide the real
+                    // cause from RpcException.fromThrowable, which is what the caller reads.
+                    if (failure instanceof Error error) {
+                        throw error;
                     }
-                    throw failure;
+                    if (failure instanceof SQLException sql) {
+                        throw sql;
+                    }
+                    throw (RuntimeException) failure;
                 }
             }
 

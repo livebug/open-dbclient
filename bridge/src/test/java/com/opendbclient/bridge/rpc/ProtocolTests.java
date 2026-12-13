@@ -38,7 +38,9 @@ public final class ProtocolTests {
         runner.test("dispatches a registered handler", ProtocolTests::dispatchesHandler);
         runner.test("answers null results with an empty object", ProtocolTests::nullResult);
         runner.test("reports unknown methods as UNKNOWN_METHOD", ProtocolTests::unknownMethod);
-        runner.test("drops malformed frames without corrupting the stream", ProtocolTests::malformedFrameIsIsolated);
+        runner.test("reports an addressable malformed frame as PARSE_ERROR", ProtocolTests::malformedFrameIsAnswered);
+        runner.test("drops a malformed frame whose id cannot be recovered", ProtocolTests::unaddressableFrameIsDropped);
+        runner.test("survives a deeply nested frame and reports it", ProtocolTests::deeplyNestedFrameIsReported);
         runner.test("maps SQLException to a structured error", ProtocolTests::sqlExceptionIsStructured);
         runner.test("unwraps a SQLException nested inside another exception", ProtocolTests::nestedSqlException);
         runner.test("reports malformed parameters as INVALID_PARAMS", ProtocolTests::invalidParams);
@@ -93,23 +95,73 @@ public final class ProtocolTests {
     }
 
     /**
-     * The single most important regression test in the bridge.
+     * A malformed frame that still carries a readable id must be answered.
      *
-     * A malformed frame must be dropped, must not produce a response, and above all must
-     * leave the channel usable for the next frame. If this ever fails, the extension will
-     * see responses attributed to the wrong requests.
+     * <p>Dropping it used to leave the client waiting for its own timeout: it can see that a frame
+     * was sent and no response ever arrives. The id is recoverable here, so the bridge replies
+     * PARSE_ERROR and, above all, keeps the channel usable for the next frame.
      */
-    private static void malformedFrameIsIsolated() throws IOException {
+    private static void malformedFrameIsAnswered() throws IOException {
         try (Harness harness = new Harness()) {
             harness.start();
             harness.send("{\"id\":\"bad\",\"method\":\"system.ping\"");
-            harness.send(request("2", "system.ping"));
+            Map<String, Object> error = harness.errorOf(harness.awaitResponse("bad", 5_000));
+            Assert.equal("PARSE_ERROR", error.get("code"),
+                    "a broken frame with a recoverable id is answered instead of silently dropped");
 
+            harness.send(request("2", "system.ping"));
             Map<String, Object> response = harness.awaitResponse("2", 5_000);
             Assert.equal(Boolean.TRUE, response.get("ok"), "frame following a malformed one still works");
-            Assert.equal(-1, harness.indexOfResponse("bad"), "malformed frame must not be answered");
             Assert.equal(List.of(), harness.unparseableFrames(),
                     "every line on the wire must be a complete JSON frame");
+        }
+    }
+
+    /** Without a recoverable id there is nothing to address a response to, so the frame is dropped. */
+    private static void unaddressableFrameIsDropped() throws IOException {
+        try (Harness harness = new Harness()) {
+            harness.start();
+            harness.send("{\"method\":\"system.ping\"");
+            harness.send(request("2", "system.ping"));
+            Assert.equal(Boolean.TRUE, harness.awaitResponse("2", 5_000).get("ok"),
+                    "the stream is usable after a frame that could not be answered");
+
+            for (Map<String, Object> frame : harness.snapshot()) {
+                Assert.that(!("bad".equals(frame.get("id"))),
+                        "an unaddressable frame must not invent a response");
+            }
+            int answered = 0;
+            for (Map<String, Object> frame : harness.snapshot()) {
+                if (frame.containsKey("ok")) {
+                    answered++;
+                }
+            }
+            Assert.equal(1, answered, "only the valid request is answered");
+            Assert.equal(List.of(), harness.unparseableFrames(),
+                    "the wire carried only complete JSON frames");
+        }
+    }
+
+    /**
+     * The parser is recursive descent, so nesting depth is bounded by the thread stack, not by a
+     * limit of its own. A deeply nested frame therefore raises {@link StackOverflowError}. Catching
+     * it keeps one hostile frame from killing the reader thread - and on stdio the whole bridge.
+     */
+    private static void deeplyNestedFrameIsReported() throws IOException {
+        try (Harness harness = new Harness()) {
+            harness.start();
+            int depth = 200_000;
+            String nested = "{\"id\":\"deep\",\"method\":\"system.ping\",\"params\":{\"x\":"
+                    + "[".repeat(depth) + "]".repeat(depth) + "}}";
+            harness.send(nested);
+
+            Map<String, Object> error = harness.errorOf(harness.awaitResponse("deep", 10_000));
+            Assert.equal("INTERNAL_ERROR", error.get("code"),
+                    "a parser stack overflow is reported as an internal error, not dropped");
+
+            harness.send(request("2", "system.ping"));
+            Assert.equal(Boolean.TRUE, harness.awaitResponse("2", 5_000).get("ok"),
+                    "the connection must survive a frame that overflowed the parser stack");
         }
     }
 

@@ -9,7 +9,7 @@ import type { ExportService } from '../service/ExportService';
 import type { MetadataService } from '../service/MetadataService';
 import type { SqlEditorBinding } from '../service/SqlEditorBinding';
 import type { QueryHistoryStore } from '../service/QueryHistoryStore';
-import type { MetadataCache } from '../sql/metadataCache';
+import type { MetadataCache } from '../features/completion/metadataCache';
 import type { VariableService } from '../service/VariableService';
 import type { DatabaseTreeProvider } from '../tree/DatabaseTreeProvider';
 import type { VirtualDocumentProvider } from '../util/VirtualDocuments';

@@ -1,6 +1,6 @@
 // The explicit `.ts` extension is required here, not stylistic: this module is reached directly by
 // `node --test`, whose ESM resolution does not guess extensions. See the note in `util/i18n.ts`.
-import { t } from '../util/i18n.ts';
+import { t } from '../../util/i18n.ts';
 
 /**
  * Builds the SQL a user copies out of the result grid.

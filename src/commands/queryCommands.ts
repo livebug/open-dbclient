@@ -18,7 +18,7 @@ import {
   parseDdlQueries,
   unresolvedPlaceholders,
 } from '../sql/actionTemplate';
-import { ResultPanel } from '../webview/ResultPanel';
+import { ResultPanel } from '../features/result-writeback/ResultPanel';
 import { metadataQueryExamples, parseMetadataQueries } from '../sql/metadataQueries';
 import {
   isDestructive,
@@ -319,15 +319,17 @@ async function runSingleStatement(
     metadata: dependencies.metadata,
     virtualDocuments: dependencies.virtualDocuments,
     onRerun: async () => {
-      await execute(dependencies, editor, profile, sql);
+      // Re-resolved from the raw statement so an edited variable value is picked up by "Run again".
+      await execute(dependencies, editor, profile, rawSql);
     },
   });
   const queryId = nextQueryId();
   panel.setRunning(sql, profileLabel(profile), queryId);
 
   // Logged before the request rather than after the result, because the useful moment is while the
-  // statement is still running: that is when the question "what is it doing?" gets asked.
-  log.info(`Running on '${profileLabel(profile)}': ${summarizeSql(sql)}`);
+  // statement is still running: that is when the question "what is it doing?" gets asked. The raw
+  // statement is logged so a token that arrived through a variable never reaches the output channel.
+  log.info(`Running on '${profileLabel(profile)}': ${summarizeSql(rawSql)}`);
 
   const startedAt = Date.now();
   try {
@@ -355,7 +357,9 @@ async function runSingleStatement(
     );
 
     dependencies.history.record({
-      sql,
+      // The statement as the user wrote it, with `${NAME}` intact: history is written to disk, and the
+      // resolved SQL can contain a token or a password that must not be persisted in clear text.
+      sql: rawSql,
       connectionId: profile.id,
       connectionName: profileLabel(profile),
       elapsedMillis: result.elapsedMillis,
@@ -380,13 +384,16 @@ async function runSingleStatement(
       ),
     );
 
-    // A statement that changed the schema invalidates what the tree is showing.
+    // A statement that changed the schema invalidates what the tree is showing, and the completion
+    // cache too: without that, a table created by this statement is not suggested until the cache is
+    // refreshed by hand.
     if (/\b(create|drop|alter|rename)\b/i.test(sql)) {
       dependencies.tree.invalidateTableListings(profile.id);
+      dependencies.metadataCache.invalidate(profile.id);
     }
   } catch (error) {
     dependencies.history.record({
-      sql,
+      sql: rawSql,
       connectionId: profile.id,
       connectionName: profileLabel(profile),
       elapsedMillis: Date.now() - startedAt,
@@ -421,9 +428,7 @@ async function runTablePreview(
 
   await ensureConnected(dependencies, profile);
 
-  const quote = dependencies.connections.capabilities(profile.id)?.identifierQuoteString;
-  const parts = [table.schema, table.table.name].filter((part): part is string => Boolean(part));
-  const sql = `SELECT * FROM ${parts.map((part) => quoteIdentifier(quote, part)).join('.')}`;
+  const sql = `SELECT * FROM ${tableSqlName(dependencies, profile.id, table)}`;
 
   const limit = vscode.workspace.getConfiguration().get<number>(Config.fetchSize, 200);
   const panel = await ResultPanel.show({
@@ -550,6 +555,9 @@ async function runCustomAction(
     details: target.details,
     connectionName: profileLabel(profile),
     quote,
+    // The action runs against the table the tree is showing; on a driver that reads inside catalogs
+    // the catalog has to be part of the name, or it names a same-named table in the connected database.
+    includeCatalog: dependencies.connections.capabilities(profile.id)?.supportsCatalogs === true,
   });
 
   const unresolved = unresolvedPlaceholders(picked.sql, context);
@@ -708,6 +716,7 @@ async function exportFromEditor(dependencies: CommandDependencies): Promise<void
     connectionId: profile.id,
     sql: resolved.sql,
     suggestedName: profile.name.replace(/[^\w.-]+/g, '_') || 'export',
+    identifierQuote: dependencies.connections.capabilities(profile.id)?.identifierQuoteString,
   });
 }
 
@@ -726,14 +735,16 @@ async function exportTable(
   }
 
   await ensureConnected(dependencies, profile);
-  const quote = dependencies.connections.capabilities(profile.id)?.identifierQuoteString;
-  const parts = [table.schema, table.table.name].filter((part): part is string => Boolean(part));
+  const qualified = tableSqlName(dependencies, profile.id, table);
 
   await dependencies.exportService.exportResult({
     connectionId: profile.id,
-    sql: `SELECT * FROM ${parts.map((part) => quoteIdentifier(quote, part)).join('.')}`,
+    sql: `SELECT * FROM ${qualified}`,
     suggestedName: table.table.name,
-    tableName: parts.map((part) => quoteIdentifier(quote, part)).join('.'),
+    // The INSERT statements name the table themselves; the same qualified name keeps the export
+    // pointed at the table the user right-clicked rather than at a same-named one.
+    tableName: qualified,
+    identifierQuote: dependencies.connections.capabilities(profile.id)?.identifierQuoteString,
   });
 }
 
@@ -914,6 +925,9 @@ async function showDdlFromQuery(
     details: table.table.details,
     connectionName: profileLabel(profile),
     quote,
+    // Same rule as a custom action: the catalog belongs in the name only when the driver reads inside
+    // catalogs, so a MySQL `SHOW CREATE TABLE` names the table the tree is showing.
+    includeCatalog: dependencies.connections.capabilities(profile.id)?.supportsCatalogs === true,
   });
 
   const unresolved = unresolvedPlaceholders(rule.sql, context);
@@ -1142,6 +1156,31 @@ async function confirmIfDestructive(sql: string): Promise<boolean> {
     t('Run Anyway'),
   );
   return confirmed === t('Run Anyway');
+}
+
+/**
+ * The table's name as SQL has to write it.
+ *
+ * The catalog is included only when the driver reads inside catalogs. PostgreSQL and openGauss report
+ * one but ignore it in their metadata reads, where `otherdb.public.users` names a table that does not
+ * exist; MySQL and SQL Server do read inside it, and leaving it out names a same-named table in
+ * whichever database the connection happens to point at. Same capabilities check as the tree's
+ * catalog level, so the two cannot disagree about what a table is called.
+ */
+function tableSqlName(
+  dependencies: CommandDependencies,
+  connectionId: string,
+  table: TableNode,
+): string {
+  const capabilities = dependencies.connections.capabilities(connectionId);
+  const parts = [
+    capabilities?.supportsCatalogs === true ? table.catalog : undefined,
+    table.schema,
+    table.table.name,
+  ].filter((part): part is string => Boolean(part));
+  return parts
+    .map((part) => quoteIdentifier(capabilities?.identifierQuoteString, part))
+    .join('.');
 }
 
 /**

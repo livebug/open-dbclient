@@ -1,11 +1,11 @@
 import * as vscode from 'vscode';
 
-import { Config } from '../constants';
-import type { ConnectionService } from '../service/ConnectionService';
-import type { SqlEditorBinding } from '../service/SqlEditorBinding';
+import { Config } from '../../constants';
+import type { ConnectionService } from '../../service/ConnectionService';
+import type { SqlEditorBinding } from '../../service/SqlEditorBinding';
 import type { MetadataCache, CachedColumn, CachedTables } from './metadataCache';
 import { analyzeSqlContext, type SqlContext } from './sqlContext';
-import { t } from '../util/i18n';
+import { t } from '../../util/i18n';
 
 /**
  * How long a completion may wait for a cold cache.

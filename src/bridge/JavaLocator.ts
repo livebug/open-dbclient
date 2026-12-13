@@ -1,13 +1,20 @@
 import { execFile } from 'node:child_process';
-import { join } from 'node:path';
 import { promisify } from 'node:util';
 import * as vscode from 'vscode';
 
 import { Config, MINIMUM_JAVA_VERSION } from '../constants';
 import { t } from '../util/i18n';
 import { describeError, log } from '../util/logger';
+import { javaExecutable, normalizeJavaHome, parseJavaVersion } from './JavaHome';
+
+// Re-exported so the locator stays the module callers and tests look for, while the pure part lives in a
+// file that a plain Node test can import without the editor API.
+export { javaExecutable, normalizeJavaHome, parseJavaVersion } from './JavaHome';
 
 const execFileAsync = promisify(execFile);
+
+/** How long one candidate gets to answer `-version` before it counts as unusable. */
+const PROBE_TIMEOUT_MS = 10_000;
 
 /** A usable Java installation. */
 export interface JavaRuntime {
@@ -28,46 +35,14 @@ export class JavaNotFoundError extends Error {
 }
 
 /**
- * Parses a major version out of `java -version` output.
+ * The last successful lookup, keyed by the inputs that decide where Java is looked for.
  *
- * Exported because the format has changed over time and getting it wrong silently disables the
- * extension for everyone on an older JDK:
- *
- * ```
- * java version "1.8.0_392"          // Java 8 and earlier, note the leading 1
- * openjdk version "21.0.11"         // Java 9 and later, on stderr
- * openjdk 21.0.11 2026-04-21        // `java --version`, on stdout
- * ```
+ * Probing spawns `java -version` once per candidate, and the bridge is restarted on demand, so without
+ * this the same processes are paid for on every restart - and on Windows those spawns are not cheap. The
+ * key is derived from the settings and the environment rather than invalidated explicitly, so a changed
+ * setting cannot be served a stale answer: it simply maps to a different key.
  */
-export function parseJavaVersion(output: string): { major: number; version: string } | undefined {
-  const quoted = /version\s+"([^"]+)"/.exec(output);
-  const bare = /^(?:openjdk|java)\s+(\d[\w.+-]*)/m.exec(output);
-  const raw = quoted?.[1] ?? bare?.[1];
-  if (!raw) {
-    return undefined;
-  }
-
-  const parts = raw.split(/[._+-]/);
-  let major = Number(parts[0]);
-  if (major === 1 && parts.length > 1) {
-    // 1.8.0_392 is Java 8, not Java 1.
-    major = Number(parts[1]);
-  }
-  if (!Number.isInteger(major) || major <= 0) {
-    return undefined;
-  }
-  return { major, version: raw };
-}
-
-/** Builds the `java` executable path for a JDK home directory. */
-export function javaExecutable(javaHome: string): string {
-  const binary = process.platform === 'win32' ? 'java.exe' : 'java';
-  // A user may point the setting at either the home directory or the binary itself.
-  if (/[\\/]bin[\\/](java|java\.exe)$/i.test(javaHome)) {
-    return javaHome;
-  }
-  return join(javaHome, 'bin', binary);
-}
+let cachedRuntime: { readonly key: string; readonly runtime: JavaRuntime } | undefined;
 
 /**
  * Finds a Java installation capable of running the bridge.
@@ -80,8 +55,18 @@ export function javaExecutable(javaHome: string): string {
  * @throws JavaNotFoundError with guidance naming each location that was checked
  */
 export async function locateJava(): Promise<JavaRuntime> {
-  const configuredHome = vscode.workspace.getConfiguration().get<string>(Config.javaHome, '').trim();
-  const environmentHome = (process.env.JAVA_HOME ?? '').trim();
+  // Normalised before it is used as a cache key so `"C:\jdk\"` and `C:\jdk` are recognised as the same
+  // installation instead of triggering a second round of probes.
+  const configuredHome = normalizeJavaHome(
+    vscode.workspace.getConfiguration().get<string>(Config.javaHome, '').trim(),
+  );
+  const environmentHome = normalizeJavaHome(process.env.JAVA_HOME ?? '');
+  const key = `${configuredHome}|${environmentHome}|${process.env.PATH ?? ''}`;
+
+  if (cachedRuntime?.key === key) {
+    log.trace(t('Reusing the Java lookup result from earlier in this session'));
+    return cachedRuntime.runtime;
+  }
 
   const candidates: Array<{ executable: string; source: JavaRuntime['source'] }> = [];
   if (configuredHome) {
@@ -94,9 +79,16 @@ export async function locateJava(): Promise<JavaRuntime> {
 
   const rejected: string[] = [];
   for (const candidate of candidates) {
-    const runtime = await probeJava(candidate.executable, candidate.source);
+    const { runtime, reason } = await probeJava(candidate.executable, candidate.source);
     if (!runtime) {
-      rejected.push(t('{0} ({1}) could not be run', candidate.executable, candidate.source));
+      rejected.push(
+        t(
+          '{0} ({1}) could not be run: {2}',
+          candidate.executable,
+          candidate.source,
+          reason ?? t('unknown error'),
+        ),
+      );
       continue;
     }
     if (runtime.majorVersion < MINIMUM_JAVA_VERSION) {
@@ -114,6 +106,7 @@ export async function locateJava(): Promise<JavaRuntime> {
     log.info(
       t('Using Java {0} from {1} ({2})', runtime.version, candidate.source, runtime.executable),
     );
+    cachedRuntime = { key, runtime };
     return runtime;
   }
 
@@ -121,32 +114,60 @@ export async function locateJava(): Promise<JavaRuntime> {
 }
 
 /**
- * Runs `java -version` and parses the result.
+ * Runs `java -version` and parses the result, also reporting why a candidate was refused.
  *
- * Every JDK writes this to stderr, and some exit non-zero for unrelated reasons, so the error path
- * is inspected for version text too rather than treating a non-zero exit as "not Java".
+ * Every JDK writes this to stderr, and some exit non-zero for unrelated reasons, so the error path is
+ * inspected for version text too rather than treating a non-zero exit as "not Java". The reason travels
+ * back with a failed probe so the guidance block can say "no executable was found at that path" instead
+ * of the unhelpful "could not be run".
  */
 async function probeJava(
   executable: string,
   source: JavaRuntime['source'],
-): Promise<JavaRuntime | undefined> {
+): Promise<{ runtime?: JavaRuntime; reason?: string }> {
   try {
     const { stdout, stderr } = await execFileAsync(executable, ['-version'], {
-      timeout: 10_000,
+      timeout: PROBE_TIMEOUT_MS,
       windowsHide: true,
     });
-    return toRuntime(executable, source, `${stdout}\n${stderr}`);
+    const runtime = toRuntime(executable, source, `${stdout}\n${stderr}`);
+    return runtime ? { runtime } : { reason: t('its version could not be determined') };
   } catch (error) {
     const stderr = (error as { stderr?: string }).stderr;
     if (typeof stderr === 'string') {
       const runtime = toRuntime(executable, source, stderr);
       if (runtime) {
-        return runtime;
+        return { runtime };
       }
     }
     log.debug(`Java probe of '${executable}' failed: ${describeError(error)}`);
-    return undefined;
+    return { reason: describeProbeFailure(error) };
   }
+}
+
+/**
+ * Turns a probe failure into something a user can act on.
+ *
+ * `spawn java ENOENT` is what Node says; "no executable was found at that path" is what the user needs,
+ * because the fix - point the setting at a real JDK - follows from it.
+ */
+function describeProbeFailure(error: unknown): string {
+  const candidate = error as { code?: unknown; killed?: unknown };
+  if (candidate?.killed === true) {
+    return t('it did not respond within {0} ms', PROBE_TIMEOUT_MS);
+  }
+  if (typeof candidate?.code === 'string') {
+    switch (candidate.code) {
+      case 'ENOENT':
+        return t('no executable was found at that path');
+      case 'EACCES':
+      case 'EPERM':
+        return t('it could not be executed (permission denied)');
+      default:
+        return t('it could not be executed ({0})', candidate.code);
+    }
+  }
+  return describeError(error);
 }
 
 function toRuntime(

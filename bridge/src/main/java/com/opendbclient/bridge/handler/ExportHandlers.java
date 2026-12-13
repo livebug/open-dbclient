@@ -76,6 +76,15 @@ public final class ExportHandlers {
         Map<String, Object> options = Json.mapValue(params, "options");
         String tableName = Json.str(params, "tableName", null);
 
+        // Identifier quoting for INSERT output. The quote character is the driver's own (a double
+        // quote for PostgreSQL, a backtick for MySQL, and so on); a database that cannot quote sends
+        // none and the names stay bare. Accepted both nested in the options and at the top level,
+        // because the position is a caller convention rather than something the bridge depends on.
+        String quote = Json.str(options, "quote", Json.str(params, "quote", null));
+        if (quote != null) {
+            options.put("quote", quote);
+        }
+
         if (queryId == null && sql == null) {
             throw RpcException.invalidParams("either 'queryId' or 'sql' must be supplied");
         }
@@ -157,31 +166,40 @@ public final class ExportHandlers {
             RequestContext ctx) throws IOException {
 
         QueryResultStore store = services.queries().require(queryId);
-        exporter.begin(store.columns());
+        // Pin before the first page: a user paging the result in the grid, or the cache budget being
+        // lowered mid-export, can otherwise close the store between two pages and fail the file
+        // halfway through. The finally block releases the pin even when the export fails.
+        store.pin();
+        try {
+            exporter.begin(store.columns());
 
-        long exported = 0;
-        int offset = 0;
-        while (true) {
-            QueryResultStore.Page page = store.fetch(offset, STORED_PAGE_SIZE);
-            List<List<Object>> rows = page.rows();
-            if (rows.isEmpty()) {
-                break;
-            }
-            for (List<Object> row : rows) {
-                if (ctx.isCancelled()) {
-                    throw new RpcException(Protocol.ERROR_QUERY_CANCELLED, "the export was cancelled");
+            long exported = 0;
+            int offset = 0;
+            while (true) {
+                QueryResultStore.Page page = store.fetch(offset, STORED_PAGE_SIZE);
+                List<List<Object>> rows = page.rows();
+                if (rows.isEmpty()) {
+                    break;
                 }
-                exporter.row(row);
-                exported++;
+                for (List<Object> row : rows) {
+                    if (ctx.isCancelled()) {
+                        throw new RpcException(Protocol.ERROR_QUERY_CANCELLED, "the export was cancelled");
+                    }
+                    // Stored rows are already lossless; no display projection belongs in a file.
+                    exporter.row(row);
+                    exported++;
+                }
+                offset += rows.size();
+                if (offset % PROGRESS_INTERVAL < STORED_PAGE_SIZE) {
+                    ctx.progress(exported, page.totalRows());
+                }
             }
-            offset += rows.size();
-            if (offset % PROGRESS_INTERVAL < STORED_PAGE_SIZE) {
-                ctx.progress(exported, page.totalRows());
-            }
-        }
 
-        exporter.end();
-        return exported;
+            exporter.end();
+            return exported;
+        } finally {
+            store.unpin();
+        }
     }
 
     /** Runs a statement and streams its rows straight into the writer. */
@@ -236,7 +254,7 @@ public final class ExportHandlers {
                     if (active.isCancelled()) {
                         throw new RpcException(Protocol.ERROR_QUERY_CANCELLED, "the export was cancelled");
                     }
-                    exporter.row(RowReader.read(rows, columns.size()));
+                    exporter.row(RowReader.readRaw(rows, columns.size()));
                     exported++;
                     if (exported % PROGRESS_INTERVAL == 0) {
                         active.progress(exported);

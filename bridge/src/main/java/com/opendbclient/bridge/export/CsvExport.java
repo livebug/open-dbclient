@@ -34,11 +34,31 @@ import com.opendbclient.bridge.result.ResultColumn;
  * semicolons, tabs and pipes. The consequence is that "does this field need quoting" is a substring
  * test, not a character test, and that a separator containing a quote or a line break is rejected
  * rather than written: such a file cannot be parsed back by anybody.
+ *
+ * <h2>Why formula-looking cells get an apostrophe</h2>
+ *
+ * A cell beginning with {@code =}, {@code +}, {@code -}, {@code @}, a tab or a carriage return is
+ * interpreted by Excel and LibreOffice as a formula, and data from a business table can therefore
+ * execute on the user's machine when they open the export (DDE, external links). CSV quoting does not
+ * help: the spreadsheet strips the quotes first and then evaluates the content, so an apostrophe is
+ * prefixed instead. Excel treats the leading apostrophe as "this is text", shows it without the
+ * apostrophe and never evaluates it. This is done for every text value, because an export that is
+ * only sometimes safe would still be opened by someone who does not know which file they have. The
+ * single exception is binary, which is written as Base64: prefixing it would corrupt the encoding a
+ * consumer decodes, and Base64's alphabet cannot spell a command in any case.
  */
 public final class CsvExport implements ExportTarget {
 
     /** Quotes written around every field, in the order a file's data is written. */
     private static final char QUOTE = '"';
+
+    /**
+     * Characters that make a spreadsheet treat a cell's contents as a formula.
+     *
+     * <p>A tab and a carriage return are included because spreadsheet software trims leading
+     * whitespace before deciding, so {@code "\t=1+1"} is evaluated just like {@code "=1+1"}.
+     */
+    private static final String FORMULA_LEADERS = "=+-@\t\r";
 
     /** How a field is quoted. */
     public enum Quoting {
@@ -145,7 +165,12 @@ public final class CsvExport implements ExportTarget {
             if (i > 0) {
                 line.append(options.delimiter());
             }
-            line.append(field(ExportTarget.renderText(values.get(i))));
+            Object value = values.get(i);
+            // Binary is rendered as Base64. It is deliberately not formula-neutralised: the only
+            // character Base64 can begin with that a spreadsheet treats as a formula is '+', which
+            // produces a harmless name error rather than a command, and prefixing an apostrophe would
+            // corrupt the encoding for whichever tool decodes the file.
+            line.append(field(ExportTarget.renderText(value), !(value instanceof byte[])));
         }
         line.append("\r\n");
         writer.write(line.toString());
@@ -178,18 +203,44 @@ public final class CsvExport implements ExportTarget {
      * the alternative is discovering it when the file is loaded back months later.
      */
     private String field(String value) {
-        boolean needsQuotes = requiresQuotes(value);
+        return field(value, true);
+    }
+
+    /**
+     * Writes a field, optionally neutralising a value a spreadsheet would evaluate as a formula.
+     *
+     * @param protectFromFormulas false only for text that is itself an encoding (Base64 of binary),
+     *                            where an added apostrophe would corrupt the data
+     */
+    private String field(String value, boolean protectFromFormulas) {
+        String safe = protectFromFormulas ? neutraliseFormula(value) : value;
+        boolean needsQuotes = requiresQuotes(safe);
 
         if (options.quoting() == Quoting.NEVER) {
             if (needsQuotes) {
                 unquotedFields++;
             }
-            return value;
+            return safe;
         }
         if (options.quoting() == Quoting.MINIMAL && !needsQuotes) {
+            return safe;
+        }
+        return QUOTE + safe.replace(String.valueOf(QUOTE), String.valueOf(QUOTE) + QUOTE) + QUOTE;
+    }
+
+    /**
+     * Prefixes an apostrophe to a value a spreadsheet would evaluate as a formula.
+     *
+     * <p>The apostrophe is CSV-level neutralisation of a display convention, not data: Excel and
+     * LibreOffice hide it and show the original text, and a plain-text reader sees one extra
+     * character. That trade is the only way to make a file that is safe to open by double-clicking,
+     * which is exactly how a CSV export is used.
+     */
+    private static String neutraliseFormula(String value) {
+        if (value.isEmpty()) {
             return value;
         }
-        return QUOTE + value.replace(String.valueOf(QUOTE), String.valueOf(QUOTE) + QUOTE) + QUOTE;
+        return FORMULA_LEADERS.indexOf(value.charAt(0)) >= 0 ? "'" + value : value;
     }
 
     /**

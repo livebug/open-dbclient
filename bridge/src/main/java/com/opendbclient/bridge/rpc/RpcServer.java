@@ -15,6 +15,8 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.opendbclient.bridge.json.Json;
 import com.opendbclient.bridge.json.JsonException;
@@ -45,7 +47,19 @@ public final class RpcServer implements EventSink {
     /** How long in-flight handlers get to finish after a stop request. */
     private static final long SHUTDOWN_GRACE_MILLIS = 3_000L;
 
-    private final BufferedReader reader;
+    /**
+     * Upper bound for one request frame, in chars.
+     *
+     * <p>16 Mi is about 16 MiB for the ASCII-dominated protocol JSON (the framing counts one char
+     * per potential UTF-8 byte, which is conservative) and comfortably below the default heap, so
+     * one hostile frame cannot exhaust memory and take every tenant on a shared server with it.
+     * A legitimate query or export never approaches it: frames carry requests and metadata, not
+     * result rows, which the bridge streams separately.
+     */
+    static final int MAX_FRAME_BYTES = 16 * 1024 * 1024;
+
+    private final FrameReader frameReader;
+
     private final PrintStream writer;
 
     /**
@@ -111,7 +125,7 @@ public final class RpcServer implements EventSink {
     /** Full constructor with a shared secret required on every request. */
     public RpcServer(BufferedReader reader, PrintStream writer, Runnable unblock,
             ServerMetrics metrics, ExecutorService workers, String requiredToken) {
-        this.reader = reader;
+        this.frameReader = new FrameReader(reader, MAX_FRAME_BYTES);
         this.writer = writer;
         this.unblock = unblock;
         this.metrics = metrics;
@@ -174,14 +188,33 @@ public final class RpcServer implements EventSink {
                 "handlers", handlers.size()));
 
         try {
-            String line;
-            while (!stopping.get() && (line = reader.readLine()) != null) {
+            boolean rejectedFrame = false;
+            while (!stopping.get()) {
+                String line;
+                try {
+                    line = frameReader.readFrame();
+                } catch (FrameReader.FrameTooLongException tooLong) {
+                    // A framed protocol cannot resynchronise after an oversized frame, because the
+                    // unread remainder may itself contain newlines that are not frame boundaries.
+                    // Ending serve() is the only correct response: on stdio this tears down the one
+                    // connection (and the bridge with it), while in --listen mode the finally below
+                    // stops this connection only. Not replying is deliberate - the client could not
+                    // parse a reply anyway, and any reply would be attributed to a frame we refused.
+                    Log.error("closing connection: %s", tooLong.getMessage());
+                    rejectedFrame = true;
+                    break;
+                }
+                if (line == null) {
+                    break;
+                }
                 if (line.isBlank()) {
                     continue;
                 }
                 dispatch(line);
             }
-            Log.info("stream reached end of stream; connection stopping");
+            if (!rejectedFrame) {
+                Log.info("stream reached end of stream; connection stopping");
+            }
         } catch (IOException failure) {
             if (!stopping.get()) {
                 Log.error("protocol read failed", failure);
@@ -210,18 +243,46 @@ public final class RpcServer implements EventSink {
     // dispatch
     // ------------------------------------------------------------------
 
+    /**
+     * Recovers a request id from a frame that failed to parse.
+     *
+     * <p>Only ids whose raw form contains no escapes are accepted: an escaped id would have to be
+     * decoded to match the caller's value, and guessing a decode here could address a response to a
+     * frame other than the one that failed. Null therefore means "not safely addressable" and the
+     * frame is dropped silently, exactly as before.
+     */
+    private static final Pattern RECOVERABLE_ID =
+            Pattern.compile("\"id\"\\s*:\\s*\"([^\"\\\\\\r\\n]*)\"");
+
+    /**
+     * Parses and routes one frame.
+     *
+     * <p>The whole body is wrapped in {@code catch (Throwable)} rather than catching known
+     * exceptions: {@code Json.parseObject} is a recursive-descent parser, so a deeply nested frame
+     * throws {@link StackOverflowError} rather than a {@link JsonException}. Letting that escape
+     * would kill the serving thread - and on stdio that is the entire bridge, not just one request.
+     * Any error is turned into a structured reply when an id is available.
+     */
     private void dispatch(String line) {
         Map<String, Object> request;
+        String id = null;
         try {
             request = Json.parseObject(line);
-        } catch (JsonException malformed) {
-            // Without a parsed frame there is no request id, so no response can be
-            // addressed to the caller. Dropping is the only option.
-            Log.warn("dropping malformed frame: %s", malformed.getMessage());
-            return;
+            id = Json.str(request, "id");
+            route(request, id);
+        } catch (Throwable failure) {
+            onDispatchFailure(line, id, failure);
         }
+    }
 
-        String id = Json.str(request, "id");
+    /**
+     * Routes a successfully parsed frame to its handler.
+     *
+     * <p>Split out of {@link #dispatch} so the catch around parsing/routing cannot accidentally
+     * catch a handler failure: handlers run on workers and report their own errors, and a failure
+     * there must be counted exactly once.
+     */
+    private void route(Map<String, Object> request, String id) {
         String method = Json.str(request, "method");
         if (method == null) {
             fail(id, RpcException.invalidParams("frame is missing 'method'"));
@@ -279,6 +340,37 @@ public final class RpcServer implements EventSink {
             metrics.removeActive();
             fail(id, new RpcException(Protocol.ERROR_INTERNAL, "the bridge is shutting down"));
         }
+    }
+
+    /**
+     * Reports a failure raised while parsing or routing a frame.
+     *
+     * <p>A JSON parse failure is the caller's mistake and is reported as PARSE_ERROR, which is a
+     * different conversation from an internal fault. Everything else - including a
+     * {@link StackOverflowError} from a pathologically nested frame - maps through the normal
+     * throwable translation. When no id can be recovered the frame is unaddressable and is dropped:
+     * answering would require inventing an id, and the client would not recognise the reply.
+     */
+    private void onDispatchFailure(String line, String parsedId, Throwable failure) {
+        String id = parsedId != null ? parsedId : extractId(line);
+        String message = failure.getMessage() == null || failure.getMessage().isEmpty()
+                ? failure.getClass().getName()
+                : failure.getMessage();
+        RpcException reported = failure instanceof JsonException
+                ? new RpcException(Protocol.ERROR_PARSE, "malformed frame: " + message)
+                : RpcException.fromThrowable(failure);
+        if (id == null) {
+            Log.warn("dropping malformed frame without a recoverable id: %s", message);
+            return;
+        }
+        Log.warn("rejecting frame '%s': %s", id, message);
+        fail(id, reported);
+    }
+
+    /** Best-effort id extraction from a damaged frame; see {@link #RECOVERABLE_ID}. */
+    private static String extractId(String line) {
+        Matcher matcher = RECOVERABLE_ID.matcher(line);
+        return matcher.find() ? matcher.group(1) : null;
     }
 
     /** Milliseconds since a {@code System.nanoTime()} reading. */

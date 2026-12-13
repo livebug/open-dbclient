@@ -27,6 +27,7 @@ public final class ActiveQuery {
 
     private final String queryId;
     private final String connectionId;
+    private final String tenantId;
     private final RequestContext context;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private final long startedAtMillis;
@@ -36,6 +37,10 @@ public final class ActiveQuery {
     public ActiveQuery(String queryId, String connectionId, RequestContext context) {
         this.queryId = queryId;
         this.connectionId = connectionId;
+        // The tenant of the request that started the query. On a shared listen server the connection
+        // has already been validated against this tenant before the statement runs, so the query and
+        // the connection it uses always belong to the same owner.
+        this.tenantId = context.tenantId();
         this.context = context;
         this.startedAtMillis = System.currentTimeMillis();
     }
@@ -46,6 +51,11 @@ public final class ActiveQuery {
 
     public String connectionId() {
         return connectionId;
+    }
+
+    /** The tenant this query belongs to, used to stop another client from cancelling it. */
+    public String tenantId() {
+        return tenantId;
     }
 
     public long startedAtMillis() {

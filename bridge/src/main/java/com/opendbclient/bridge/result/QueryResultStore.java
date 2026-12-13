@@ -70,6 +70,7 @@ public final class QueryResultStore implements AutoCloseable {
     private static final String BINARY_KEY = "$binary";
 
     private final String queryId;
+    private final String tenantId;
     private final Path dataFile;
     private final List<ResultColumn> columns;
     private final List<Checkpoint> checkpoints = new ArrayList<>();
@@ -87,7 +88,17 @@ public final class QueryResultStore implements AutoCloseable {
     private volatile boolean closed;
 
     public QueryResultStore(String queryId, List<ResultColumn> columns) throws IOException {
+        this(queryId, columns, null);
+    }
+
+    /**
+     * @param tenantId the tenant that owns this result, or {@code null} for an anonymous caller
+     *                 (stdio mode). Every later lookup by query id is checked against it, so a
+     *                 shared listen server cannot serve one client's rows to another.
+     */
+    public QueryResultStore(String queryId, List<ResultColumn> columns, String tenantId) throws IOException {
         this.queryId = queryId;
+        this.tenantId = tenantId;
         this.columns = List.copyOf(columns);
         this.dataFile = Files.createTempFile("open-dbclient-", ".ndjson");
         this.channel = FileChannel.open(
@@ -99,6 +110,11 @@ public final class QueryResultStore implements AutoCloseable {
 
     public String queryId() {
         return queryId;
+    }
+
+    /** The tenant that owns this result; {@code null} when it was produced with no tenant (stdio). */
+    public String tenantId() {
+        return tenantId;
     }
 
     public List<ResultColumn> columns() {

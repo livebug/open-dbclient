@@ -89,6 +89,12 @@ public final class ExportHandlers {
             throw RpcException.invalidParams("either 'queryId' or 'sql' must be supplied");
         }
 
+        // Authorise the stored result before any file-system side effect. A refused export must not
+        // leave a partial file (or create its parent directories) for a result the caller does not
+        // own; the registry answers FORBIDDEN for both an unknown id and another tenant's, so the
+        // caller cannot use the failure to discover which ids exist.
+        QueryResultStore storedResult = queryId == null ? null : services.queries().require(queryId, ctx.tenantId());
+
         Path target = Path.of(filePath).toAbsolutePath().normalize();
         Path parent = target.getParent();
         if (parent != null) {
@@ -100,10 +106,10 @@ public final class ExportHandlers {
         long unquotedFields = 0L;
         boolean succeeded = false;
         try (ExportTarget exporter = ExportService.create(format, target, options, tableName)) {
-            if (queryId != null) {
+            if (storedResult != null) {
                 // The comments, if any, were read when the query that produced this result ran - they are part
                 // of what was stored, so asking again here would describe the wrong moment in time.
-                exportedRows = exportStoredResult(services, queryId, exporter, ctx);
+                exportedRows = exportStoredResult(storedResult, exporter, ctx);
             } else {
                 String connectionId = Json.requireStr(params, "connectionId");
                 // Asked for here even when the grid was told not to: the header row is where a comment earns
@@ -158,14 +164,12 @@ public final class ExportHandlers {
         return result;
     }
 
-    /** Streams a previously executed result out of its spill file. */
+    /** Streams a previously executed result out of its spill file, already authorised by the caller. */
     private static long exportStoredResult(
-            BridgeServices services,
-            String queryId,
+            QueryResultStore store,
             ExportTarget exporter,
             RequestContext ctx) throws IOException {
 
-        QueryResultStore store = services.queries().require(queryId);
         // Pin before the first page: a user paging the result in the grid, or the cache budget being
         // lowered mid-export, can otherwise close the store between two pages and fail the file
         // halfway through. The finally block releases the pin even when the export fails.

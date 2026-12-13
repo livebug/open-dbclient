@@ -19,6 +19,7 @@ import com.opendbclient.bridge.result.QueryResultStoreTests;
 import com.opendbclient.bridge.result.ValueConverterTests;
 import com.opendbclient.bridge.rpc.FrameReaderTests;
 import com.opendbclient.bridge.rpc.ProtocolTests;
+import com.opendbclient.bridge.rpc.QueryTenantIsolationTests;
 
 /** Entry point for `node scripts/build-bridge.mjs --test`. */
 public final class BridgeTests {
@@ -60,6 +61,8 @@ public final class BridgeTests {
         TransactionRegistryTests.register(runner);
         System.out.println("Connection ownership");
         ConnectionRegistryOwnershipTests.register(runner);
+        System.out.println("Query tenant isolation");
+        QueryTenantIsolationTests.register(runner);
         System.out.println("Connection open concurrency");
         ConnectionRegistryConcurrencyTests.register(runner);
         System.out.println("Connection close authorisation");

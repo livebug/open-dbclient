@@ -4,8 +4,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 
 import com.opendbclient.bridge.json.Json;
 import com.opendbclient.bridge.log.Log;
@@ -24,6 +26,17 @@ import com.opendbclient.bridge.rpc.RpcException;
  *   queries would fill the user's temporary directory and nobody would notice until the disk filled.
  * - <b>Lifetime.</b> Results are closed when their connection closes or the bridge shuts down, so
  *   temporary files do not outlive the data they came from.
+ *
+ * <h2>Ownership</h2>
+ *
+ * Every running query and stored result records the tenant that created it. All operations that
+ * address one by id - fetch, cancel, close and export - are checked against that tenant before
+ * anything is read, cancelled or deleted, so on a shared listen server one client cannot page,
+ * export, cancel or release another client's query objects. A {@code null} tenant is the anonymous
+ * tenant of stdio mode: it only matches anonymous objects, exactly as connections already behave.
+ * For a named tenant an unknown id and another tenant's id produce the same {@code FORBIDDEN}, so
+ * the error cannot be used to discover which ids exist; an anonymous caller keeps the historical
+ * {@code QUERY_NOT_FOUND}.
  */
 public final class QueryRegistry implements AutoCloseable {
 
@@ -70,8 +83,37 @@ public final class QueryRegistry implements AutoCloseable {
     // running queries
     // ------------------------------------------------------------------
 
+    /**
+     * Registers a query as running.
+     *
+     * <p>Ownership is decided here, from the tenant carried on the {@link ActiveQuery}, which is the
+     * tenant of the request that started it. A caller-chosen id may collide with another tenant's
+     * running query or stored result; that is refused rather than silently replacing it, because
+     * replacing would hand the id - and with it the ability to cancel - to the second caller.
+     *
+     * @throws RpcException with {@code FORBIDDEN} when the id already belongs to another tenant
+     */
     public void beginRunning(ActiveQuery query) {
-        running.put(query.queryId(), query);
+        String queryId = query.queryId();
+        while (true) {
+            QueryResultStore stored = results.get(queryId);
+            if (stored != null && !belongsTo(stored.tenantId(), query.tenantId())) {
+                throw forbidden(queryId);
+            }
+            ActiveQuery existing = running.putIfAbsent(queryId, query);
+            if (existing == null) {
+                return;
+            }
+            if (!belongsTo(existing.tenantId(), query.tenantId())) {
+                throw forbidden(queryId);
+            }
+            // The same tenant may reuse the id, as before: the newer execution replaces the entry.
+            if (running.replace(queryId, existing, query)) {
+                return;
+            }
+            // The entry vanished or was replaced while this thread waited; re-evaluate against the
+            // current maps rather than overwriting a query that has just appeared.
+        }
     }
 
     public void endRunning(String queryId) {
@@ -86,22 +128,43 @@ public final class QueryRegistry implements AutoCloseable {
         return running.size();
     }
 
+    /** Running queries belonging to one tenant. A {@code null} tenant is the anonymous tenant. */
+    public int runningCount(String tenantId) {
+        int count = 0;
+        for (ActiveQuery query : running.values()) {
+            if (belongsTo(query.tenantId(), tenantId)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     /**
-     * Cancels a running query.
+     * Cancels a running query owned by {@code tenantId}.
      *
-     * @throws RpcException with {@code QUERY_NOT_FOUND} when nothing by that id is still running,
-     *                      which is the normal outcome of cancelling something that just finished
+     * <p>The ownership check runs before {@link ActiveQuery#cancel()}, so a refused request has no
+     * side effect at all: the statement is not interrupted and the owner's query keeps running.
+     *
+     * @throws RpcException with {@code QUERY_NOT_FOUND} for an anonymous caller when nothing by that
+     *                      id is running, and {@code FORBIDDEN} for a named caller that does not own it
      */
-    public void cancel(String queryId) {
+    public void cancel(String queryId, String tenantId) {
         ActiveQuery query = running.get(queryId);
         if (query == null) {
-            throw new RpcException(Protocol.ERROR_QUERY_NOT_FOUND,
-                    "no query with id '" + queryId + "' is currently running");
+            throw unavailable(queryId, tenantId, "no query with id '" + queryId + "' is currently running");
+        }
+        if (!belongsTo(query.tenantId(), tenantId)) {
+            throw forbidden(queryId);
         }
         if (query.cancel()) {
             cancelled.incrementAndGet();
             Log.info("Cancelling query '%s'", queryId);
         }
+    }
+
+    /** Anonymous convenience overload; see {@link #cancel(String, String)}. */
+    public void cancel(String queryId) {
+        cancel(queryId, null);
     }
 
     /** Cancels everything running against a connection, used when it is disconnected. */
@@ -121,29 +184,77 @@ public final class QueryRegistry implements AutoCloseable {
 
     /**
      * Publishes a completed result, evicting older ones if the budget is exceeded.
+     *
+     * <p>The store carries its owning tenant. A different tenant may not publish a result under an
+     * id another tenant already owns; that would silently replace rows the owner can still be
+     * paging, so it is refused instead.
+     *
+     * @throws RpcException with {@code FORBIDDEN} when the id already belongs to another tenant
      */
     public void store(String queryId, String connectionId, QueryResultStore store) {
-        results.put(queryId, store);
+        results.compute(queryId, (id, existing) -> {
+            if (existing != null && !belongsTo(existing.tenantId(), store.tenantId())) {
+                throw forbidden(queryId);
+            }
+            return store;
+        });
         ownerOfResult.put(queryId, connectionId);
         evictIfOverBudget(queryId);
     }
 
-    public QueryResultStore require(String queryId) {
+    /**
+     * Looks up a stored result for {@code tenantId}, refusing one that belongs to another tenant.
+     *
+     * <p>The lookup happens before the returned store is touched, so a refused fetch never reads a
+     * single row. The failure is {@code FORBIDDEN} rather than a distinct "not found" for named
+     * tenants: the caller learns nothing about whether the id exists at all.
+     *
+     * @throws RpcException with {@code QUERY_NOT_FOUND} for an anonymous caller when the result is
+     *                      gone, {@code FORBIDDEN} when it belongs to another tenant (or, for a
+     *                      named caller, does not exist)
+     */
+    public QueryResultStore require(String queryId, String tenantId) {
         QueryResultStore store = results.get(queryId);
         if (store == null) {
-            throw new RpcException(Protocol.ERROR_QUERY_NOT_FOUND,
+            throw unavailable(queryId, tenantId,
                     "the results of query '" + queryId + "' are no longer available. "
                             + "They are discarded when their connection closes or when the disk budget is reached.");
+        }
+        if (!belongsTo(store.tenantId(), tenantId)) {
+            throw forbidden(queryId);
         }
         return store;
     }
 
-    public void release(String queryId) {
-        QueryResultStore store = results.remove(queryId);
-        ownerOfResult.remove(queryId);
-        if (store != null) {
-            store.close();
+    /** Anonymous convenience overload; see {@link #require(String, String)}. */
+    public QueryResultStore require(String queryId) {
+        return require(queryId, null);
+    }
+
+    /**
+     * Releases a stored result owned by {@code tenantId}.
+     *
+     * <p>The ownership check runs before the store is closed or its file deleted. An anonymous
+     * caller's repeated close stays a harmless no-op as before; a named caller gets the same
+     * {@code FORBIDDEN} for an unknown id and for another tenant's, so close cannot probe existence.
+     */
+    public void release(String queryId, String tenantId) {
+        QueryResultStore store = results.get(queryId);
+        if (store == null) {
+            if (tenantId == null) {
+                return;
+            }
+            throw forbidden(queryId);
         }
+        if (!belongsTo(store.tenantId(), tenantId)) {
+            throw forbidden(queryId);
+        }
+        releaseNow(queryId);
+    }
+
+    /** Anonymous convenience overload; see {@link #release(String, String)}. */
+    public void release(String queryId) {
+        release(queryId, null);
     }
 
     /** Releases every result belonging to a connection. */
@@ -155,7 +266,9 @@ public final class QueryRegistry implements AutoCloseable {
             }
         }
         for (String queryId : released) {
-            release(queryId);
+            // The caller has already been authorised against the connection's owner (see
+            // ConnectionHandlers), so the connection-level path releases without a per-result check.
+            releaseNow(queryId);
         }
         return released;
     }
@@ -257,11 +370,32 @@ public final class QueryRegistry implements AutoCloseable {
         return payload;
     }
 
-    /** Per-result detail, for the cache section of the health panel. */
+    /**
+     * Per-result detail, for the cache section of the health panel.
+     *
+     * <p>Unfiltered on purpose: this is the process-wide view the health panel shows, aggregate data
+     * about the whole bridge rather than any one caller's query objects.
+     */
     public List<Map<String, Object>> resultsPayload() {
+        return resultsPayloadOf(store -> true);
+    }
+
+    /**
+     * Per-result detail for one tenant, used by {@code query.list} so a shared listen server lists
+     * only the caller's results. A {@code null} tenant is the anonymous tenant, which in stdio mode
+     * is every result there is - so stdio output is unchanged.
+     */
+    public List<Map<String, Object>> resultsPayload(String tenantId) {
+        return resultsPayloadOf(store -> belongsTo(store.tenantId(), tenantId));
+    }
+
+    private List<Map<String, Object>> resultsPayloadOf(Predicate<QueryResultStore> include) {
         List<Map<String, Object>> payloads = new ArrayList<>(results.size());
         long now = System.currentTimeMillis();
         for (QueryResultStore store : results.values()) {
+            if (!include.test(store)) {
+                continue;
+            }
             QueryResultStore.ResultMeta meta = store.meta();
             payloads.add(Json.obj(
                     "queryId", meta.queryId(),
@@ -283,13 +417,54 @@ public final class QueryRegistry implements AutoCloseable {
         running.clear();
 
         for (String queryId : new ArrayList<>(results.keySet())) {
-            release(queryId);
+            releaseNow(queryId);
         }
     }
 
     // ------------------------------------------------------------------
     // internals
     // ------------------------------------------------------------------
+
+    /**
+     * The single place a result is removed and closed.
+     *
+     * <p>Callers either hold the ownership proof (the tenant check in {@link #release}, the
+     * connection check that precedes {@link #releaseForConnection}) or are internal maintenance
+     * paths: eviction and shutdown, which act on the registry's own behalf.
+     */
+    private void releaseNow(String queryId) {
+        QueryResultStore store = results.remove(queryId);
+        ownerOfResult.remove(queryId);
+        if (store != null) {
+            store.close();
+        }
+    }
+
+    /** Tenant equality, where {@code null} is the anonymous tenant rather than a wildcard. */
+    private static boolean belongsTo(String ownerTenantId, String tenantId) {
+        return Objects.equals(ownerTenantId, tenantId);
+    }
+
+    /** The failure for an id another tenant owns; deliberately says nothing about the object. */
+    private static RpcException forbidden(String queryId) {
+        return new RpcException(Protocol.ERROR_FORBIDDEN,
+                "query '" + queryId + "' is not accessible to this tenant");
+    }
+
+    /**
+     * The failure for an id the caller cannot use.
+     *
+     * <p>A named tenant gets the same {@code FORBIDDEN} whether the object exists or not, so the
+     * reply cannot be used to probe which query ids exist on the shared server. An anonymous caller
+     * (stdio, no {@code tenantId}) keeps the historical {@code QUERY_NOT_FOUND}, which is what the
+     * extension relies on when a result it still displays has been evicted.
+     */
+    private static RpcException unavailable(String queryId, String tenantId, String missingMessage) {
+        if (tenantId == null) {
+            return new RpcException(Protocol.ERROR_QUERY_NOT_FOUND, missingMessage);
+        }
+        return forbidden(queryId);
+    }
 
     /**
      * Brings the cache back inside its budget by discarding the least recently used results.
@@ -321,7 +496,7 @@ public final class QueryRegistry implements AutoCloseable {
             }
             long freed = entry.getValue().byteCount();
             Log.debug("Evicting result '%s' (%d bytes) to stay within the cache budget", entry.getKey(), freed);
-            release(entry.getKey());
+            releaseNow(entry.getKey());
             total -= freed;
         }
 

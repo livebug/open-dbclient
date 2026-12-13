@@ -61,10 +61,10 @@ public final class QueryHandlers {
 
     public static void register(RpcServer server, BridgeServices services) {
         server.register(Protocol.QUERY_EXECUTE, (params, ctx) -> execute(services, params, ctx));
-        server.register(Protocol.QUERY_FETCH, (params, ctx) -> fetch(services, params));
-        server.register(Protocol.QUERY_CANCEL, (params, ctx) -> cancel(services, params));
-        server.register(Protocol.QUERY_CLOSE, (params, ctx) -> release(services, params));
-        server.register(Protocol.QUERY_LIST, (params, ctx) -> list(services));
+        server.register(Protocol.QUERY_FETCH, (params, ctx) -> fetch(services, params, ctx));
+        server.register(Protocol.QUERY_CANCEL, (params, ctx) -> cancel(services, params, ctx));
+        server.register(Protocol.QUERY_CLOSE, (params, ctx) -> release(services, params, ctx));
+        server.register(Protocol.QUERY_LIST, (params, ctx) -> list(services, ctx));
     }
 
     // ------------------------------------------------------------------
@@ -207,7 +207,9 @@ public final class QueryHandlers {
                 List<ResultColumn> columns = columnRemarks
                         ? ResultColumn.read(rows.getMetaData(), connection, connectionId)
                         : ResultColumn.read(rows.getMetaData());
-                QueryResultStore store = new QueryResultStore(active.queryId(), columns);
+                // The tenant recorded on the running query owns the spilled rows too: every later
+                // fetch, export or close by query id is authorised against it.
+                QueryResultStore store = new QueryResultStore(active.queryId(), columns, active.tenantId());
 
                 long count = 0;
                 boolean truncated = false;
@@ -246,13 +248,15 @@ public final class QueryHandlers {
     // paging, cancellation, lifetime
     // ------------------------------------------------------------------
 
-    private static Map<String, Object> fetch(BridgeServices services, Map<String, Object> params)
+    private static Map<String, Object> fetch(BridgeServices services, Map<String, Object> params, RequestContext ctx)
             throws IOException {
         String queryId = Json.requireStr(params, "queryId");
         int offset = Math.max(0, Json.intValue(params, "offset", 0));
         int limit = clamp(Json.intValue(params, "limit", DEFAULT_PAGE_SIZE), 1, MAX_PAGE_SIZE);
 
-        QueryResultStore.Page page = services.queries().require(queryId).fetch(offset, limit);
+        // require() checks ownership before a single row is read, so another tenant cannot page a
+        // result even by guessing its id.
+        QueryResultStore.Page page = services.queries().require(queryId, ctx.tenantId()).fetch(offset, limit);
         return Json.obj(
                 "queryId", queryId,
                 "offset", page.offset(),
@@ -260,23 +264,30 @@ public final class QueryHandlers {
                 "totalRows", page.totalRows());
     }
 
-    private static Map<String, Object> cancel(BridgeServices services, Map<String, Object> params) {
+    private static Map<String, Object> cancel(BridgeServices services, Map<String, Object> params, RequestContext ctx) {
         String queryId = Json.requireStr(params, "queryId");
-        services.queries().cancel(queryId);
+        // Ownership is checked inside the registry before Statement.cancel() runs, so a refused
+        // cancel leaves the owner's query running.
+        services.queries().cancel(queryId, ctx.tenantId());
         return Json.obj("queryId", queryId, "cancelled", Boolean.TRUE);
     }
 
-    private static Map<String, Object> release(BridgeServices services, Map<String, Object> params) {
+    private static Map<String, Object> release(BridgeServices services, Map<String, Object> params, RequestContext ctx) {
         String queryId = Json.requireStr(params, "queryId");
-        services.queries().release(queryId);
+        // As with cancel, the ownership check precedes the close: a refused request must not delete
+        // the owner's spilled result file.
+        services.queries().release(queryId, ctx.tenantId());
         return Json.obj("queryId", queryId, "closed", Boolean.TRUE);
     }
 
-    private static Map<String, Object> list(BridgeServices services) {
-        List<Object> results = new ArrayList<>(services.queries().resultsPayload());
+    private static Map<String, Object> list(BridgeServices services, RequestContext ctx) {
+        // Only the caller's own results, and a running count for the same tenant. The metrics remain
+        // process-wide because that is what the health panel reports. With no tenant id (stdio) the
+        // anonymous tenant sees everything it created, exactly as before.
+        List<Object> results = new ArrayList<>(services.queries().resultsPayload(ctx.tenantId()));
         return Json.obj(
                 "results", results,
-                "running", services.queries().runningCount(),
+                "running", services.queries().runningCount(ctx.tenantId()),
                 "metrics", services.queries().metricsPayload());
     }
 

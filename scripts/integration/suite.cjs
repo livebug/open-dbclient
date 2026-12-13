@@ -12,9 +12,13 @@
 'use strict';
 
 const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
 const vscode = require('vscode');
 
 const STEP_TIMEOUT_MS = 90_000;
+const shotsDir = process.env.DSH_INTEGRATION_SHOTS || '';
+let shotSequence = 0;
 
 function log(message) {
   console.log(`[integration] ${message}`);
@@ -87,6 +91,24 @@ function check(condition, message) {
   log(`ok - ${message}`);
 }
 
+/**
+ * Asks the external capture process for a screenshot of the current window state.
+ *
+ * The capture process watches this directory, so the file writes are the handshake: the shot exists
+ * exactly when the PNG appears. A missing screenshot service (running without --screenshots) makes
+ * this a no-op, which keeps the plain functional run working everywhere.
+ */
+async function shot(name) {
+  if (!shotsDir) {
+    return;
+  }
+  const sequence = String(++shotSequence).padStart(2, '0');
+  const base = `${sequence}-${name}`;
+  fs.writeFileSync(path.join(shotsDir, `${base}.request`), '');
+  await waitFor(`screenshot ${base}`, () => fs.existsSync(path.join(shotsDir, `${base}.png`)), 20_000);
+  log(`captured ${base}.png`);
+}
+
 exports.run = async function run() {
   const extension = vscode.extensions.getExtension('open-dbclient.open-dbclient');
   check(Boolean(extension), 'the extension is installed in the test window');
@@ -110,6 +132,8 @@ exports.run = async function run() {
   );
   await vscode.window.showTextDocument(sqlDocument);
   check(sqlDocument.languageId === 'sql', 'test.sql opens as SQL');
+  await sleep(300);
+  await shot('sql-file');
 
   // Give the binding a tick to observe the active editor before the command reads it.
   await sleep(600);
@@ -134,6 +158,8 @@ exports.run = async function run() {
     resultTab.label.includes('ITest SQLite'),
     `the result panel is titled for the connection (${resultTab.label})`,
   );
+  await sleep(500);
+  await shot('result-grid');
 
   // 3. DDL generation goes bridge -> metadata -> generated document. The composite primary key must
   //    be part of the table definition and must not be emitted again as a separate unique index.
@@ -161,6 +187,8 @@ exports.run = async function run() {
     !/CREATE\s+UNIQUE\s+INDEX\s+["'`\[]?sqlite_autoindex/i.test(ddl),
     'the DDL does not re-create the primary-key index',
   );
+  await sleep(300);
+  await shot('ddl');
 
   // 4. The columns listing is the other read-only virtual document, and it uses the same metadata
   //    path with a table name that came from a tree node.
@@ -184,6 +212,8 @@ exports.run = async function run() {
   const columns = columnsDocument.getText();
   check(/long_text/.test(columns), 'the columns listing includes every column');
   check(/PK/.test(columns), 'the columns listing marks the primary key');
+  await sleep(300);
+  await shot('columns');
 
   // 5. Health is the only feature that reads process-wide bridge state; it proves the JVM is alive
   //    and that the virtual document provider is registered for markdown as well.
@@ -199,6 +229,8 @@ exports.run = async function run() {
     ),
   );
   check(/heap|memory|connection/i.test(healthDocument.getText()), 'the health report has content');
+  await sleep(300);
+  await shot('health');
 
   // 6. New Query must open an untitled SQL document without prompting: there is exactly one saved
   //    profile, so the picker is skipped and the directive is written for the user.
@@ -211,6 +243,38 @@ exports.run = async function run() {
     Boolean(untitled) && untitled.languageId === 'sql' && /@connection/.test(untitled.getText()),
     'New Query opens a SQL document bound to the saved connection',
   );
+  await sleep(300);
+  await shot('new-query');
+
+  // 7. Completion is computed in-process and needs the metadata cache, so a suggestion list holding
+  //    the fixture's tables proves the prefetch and the provider agree on a real connection.
+  const queryEditor = vscode.window.activeTextEditor;
+  check(Boolean(queryEditor), 'the new query editor is active');
+  const endOfQuery = queryEditor.document.positionAt(queryEditor.document.getText().length);
+  queryEditor.selection = new vscode.Selection(endOfQuery, endOfQuery);
+  await queryEditor.edit((builder) => builder.insert(endOfQuery, 'SELECT * FROM it'));
+  await sleep(400);
+  await vscode.commands.executeCommand('editor.action.triggerSuggest');
+  await sleep(1200);
+  await shot('completion');
+  await vscode.commands.executeCommand('hideSuggestWidget');
+
+  // 8. The variables panel lists the ${...} placeholders of the active script, with one input each.
+  const endOfScript = queryEditor.document.positionAt(queryEditor.document.getText().length);
+  queryEditor.selection = new vscode.Selection(endOfScript, endOfScript);
+  await queryEditor.edit((builder) => builder.insert(endOfScript, '\n-- ${WHO}\n'));
+  await vscode.commands.executeCommand('open-dbclient.showVariables');
+  await sleep(900);
+  await shot('variables');
+
+  // 9. The tree is the primary navigation surface: open its container so the seeded connection and
+  //    the history of the query that just ran are both on screen.
+  await vscode.commands.executeCommand('open-dbclient.refreshAll');
+  await sleep(600);
+  await vscode.commands.executeCommand('notifications.clearAll');
+  await vscode.commands.executeCommand('workbench.view.extension.open-dbclient');
+  await sleep(900);
+  await shot('connections-tree');
 
   log('all functional checks passed');
 };

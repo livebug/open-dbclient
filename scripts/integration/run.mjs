@@ -18,7 +18,8 @@
  * git, so a failed run can be inspected afterwards.
  */
 
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runTests } from '@vscode/test-electron';
@@ -58,6 +59,17 @@ const extensionPath =
  */
 const installed = process.argv.includes('--installed');
 const extensionsDir = installed ? join(root, '.build', 'codium-ext') : join(base, 'extensions');
+
+/**
+ * Screenshot mode.
+ *
+ * A separate process attaches to VSCodium through the DevTools protocol and captures the window
+ * whenever the suite asks for a named shot. The suite blocks on the PNG appearing, so every image is
+ * of the state its step is about rather than of whatever happened next.
+ */
+const screenshots = process.argv.includes('--screenshots');
+const shotsDir = join(base, 'shots');
+const debugPort = '9333';
 
 /**
  * The JVM the extension will spawn.
@@ -139,6 +151,8 @@ function prepareProfile(jars) {
   mkdirSync(driverDir, { recursive: true });
   mkdirSync(workspaceDir, { recursive: true });
   mkdirSync(extensionsDir, { recursive: true });
+  rmSync(shotsDir, { recursive: true, force: true });
+  mkdirSync(shotsDir, { recursive: true });
 
   for (const jar of jars) {
     cpSync(join(driverSource, jar), join(driverDir, jar));
@@ -163,7 +177,17 @@ function prepareProfile(jars) {
   // Debug-level bridge logs keep a failed run diagnosable from the Output channel.
   writeFileSync(
     join(userData, 'User', 'settings.json'),
-    JSON.stringify({ 'open-dbclient.logLevel': 'debug' }, null, 2),
+    JSON.stringify(
+      {
+        'open-dbclient.logLevel': 'debug',
+        // The seeded workspace sits inside a git checkout, and VSCodium's Git extension would put a
+        // modal-looking "repository found" notification in every screenshot.
+        'git.openRepositoryInParentFolders': 'never',
+        'git.enabled': false,
+      },
+      null,
+      2,
+    ),
     'utf8',
   );
 
@@ -204,31 +228,55 @@ async function main() {
   console.log(`[integration] database: ${databasePath}`);
   console.log(`[integration] drivers:  ${jars.join(', ')}`);
 
+  let capture;
+  if (screenshots) {
+    capture = spawn(
+      process.execPath,
+      [join(root, 'scripts', 'integration', 'capture.mjs'), shotsDir, debugPort],
+      { stdio: 'inherit' },
+    );
+    capture.on('error', (error) => {
+      console.error(`[integration] screenshot service failed: ${error.message}`);
+    });
+  }
+
+  const testsPath = join(root, 'scripts', 'integration', 'suite.cjs');
+  const windowArgs = [
+    `--user-data-dir=${userData}`,
+    `--extensions-dir=${extensionsDir}`,
+    ...(screenshots ? [`--remote-debugging-port=${debugPort}`] : []),
+    workspaceDir,
+  ];
+
   try {
-    const options = {
+    // The window is always started through @vscode/test-electron: VSCodium only runs
+    // --extensionTestsPath for a development-host window, so an ordinary window cannot be driven
+    // this way. In installed mode the development path is the folder the VSIX was installed into,
+    // so the code under test is the packaged artifact rather than this checkout.
+    await runTests({
       vscodeExecutablePath: codium,
-      extensionTestsPath: join(root, 'scripts', 'integration', 'suite.cjs'),
-      launchArgs: [
-        `--user-data-dir=${userData}`,
-        `--extensions-dir=${extensionsDir}`,
-        workspaceDir,
-      ],
+      extensionDevelopmentPath: installed ? installedFolder : extensionPath,
+      extensionTestsPath: testsPath,
+      launchArgs: windowArgs,
       extensionTestsEnv: {
         DSH_INTEGRATION_BASE: base,
+        DSH_INTEGRATION_SHOTS: screenshots ? shotsDir : '',
         JAVA_HOME: javaHome,
         PATH: `${join(javaHome, 'bin')};${process.env.PATH ?? ''}`,
       },
-    };
-    // `@vscode/test-electron` always emits `--extensionDevelopmentPath`, so in installed mode it is
-    // pointed at the folder VSCodium installed the VSIX into rather than at this checkout.
-    options.extensionDevelopmentPath = installed ? installedFolder : extensionPath;
-    await runTests(options);
+    });
   } catch (error) {
+    capture?.kill();
     console.error(`\n[integration] FAILED: ${error instanceof Error ? error.message : String(error)}`);
     console.error(`[integration] artifacts kept in ${base}`);
     process.exit(1);
   }
+  capture?.kill();
 
+  if (screenshots) {
+    const captured = readdirSync(shotsDir).filter((name) => name.endsWith('.png')).length;
+    console.log(`[integration] screenshots: ${captured} in ${shotsDir}`);
+  }
   console.log('[integration] all checks passed');
 }
 

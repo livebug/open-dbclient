@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="700" viewBox="0 0 1040 700" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <style>
+      .box-title { font-size: 15px; font-weight: 600; fill: #0f172a; }
+      .box-sub   { font-size: 12px; fill: #475569; }
+      .grp-title { font-size: 14px; font-weight: 700; fill: #1e293b; }
+      .edge      { font-size: 12px; fill: #475569; }
+      .note      { font-size: 12px; fill: #64748b; }
+      .stage     { font-size: 13px; font-weight: 600; fill: #0f172a; }
+    </style>
+  </defs>
+
+  <rect width="1040" height="700" fill="#f8fafc"/>
+
+  <text x="40" y="48" font-size="24" font-weight="700" fill="#0f172a">open-dbclient × antlr4-sql-go · 联调架构</text>
+  <text x="40" y="74" class="note" font-size="13">语义归 Go · 数据归 TS/Java · 渲染归 VS Code</text>
+
+  <!-- VS Code 扩展进程 -->
+  <rect x="30" y="96" width="980" height="144" rx="14" fill="#eef4ff" stroke="#7aa2e3" stroke-width="1.6"/>
+  <text x="50" y="122" class="grp-title">VS Code 扩展进程 · TypeScript（零运行时依赖）</text>
+
+  <rect x="50" y="136" width="225" height="84" rx="9" fill="#ffffff" stroke="#a9c3ef"/>
+  <text x="64" y="164" class="box-title">补全渲染</text>
+  <text x="64" y="186" class="box-sub">completionProvider</text>
+  <text x="64" y="205" class="box-sub">候选 + 中文注释</text>
+
+  <rect x="290" y="136" width="225" height="84" rx="9" fill="#ffffff" stroke="#a9c3ef"/>
+  <text x="304" y="164" class="box-title">元数据缓存</text>
+  <text x="304" y="186" class="box-sub">MetadataCache</text>
+  <text x="304" y="205" class="box-sub">表 / 列 / 注释 / 主键</text>
+
+  <rect x="530" y="136" width="225" height="84" rx="9" fill="#ffffff" stroke="#a9c3ef"/>
+  <text x="544" y="164" class="box-title">分析器客户端</text>
+  <text x="544" y="186" class="box-sub">AnalyzerClient</text>
+  <text x="544" y="205" class="box-sub">进程 · 帧 · 超时 · 降级</text>
+
+  <rect x="770" y="136" width="220" height="84" rx="9" fill="#ffffff" stroke="#a9c3ef"/>
+  <text x="784" y="164" class="box-title">诊断 / 血缘视图</text>
+  <text x="784" y="186" class="box-sub">Problems · Panel · Tree</text>
+  <text x="784" y="205" class="box-sub">只做展示</text>
+
+  <!-- Go analyzer -->
+  <rect x="60" y="300" width="470" height="252" rx="14" fill="#eaf7ef" stroke="#5fae7f" stroke-width="1.6"/>
+  <text x="80" y="326" class="grp-title">Go analyzer · sql-analyzer --mode serve</text>
+
+  <rect x="80" y="340" width="430" height="42" rx="8" fill="#ffffff" stroke="#9ed3b4"/>
+  <text x="94" y="366" class="stage">解析 → UniSqlAST</text>
+
+  <rect x="80" y="390" width="430" height="42" rx="8" fill="#ffffff" stroke="#9ed3b4"/>
+  <text x="94" y="416" class="stage">作用域 scopes：CTE / 子查询 / 别名</text>
+
+  <rect x="80" y="440" width="430" height="42" rx="8" fill="#ffffff" stroke="#9ed3b4"/>
+  <text x="94" y="466" class="stage">诊断 · 方言校验 · 语句切分</text>
+
+  <rect x="80" y="490" width="430" height="42" rx="8" fill="#ffffff" stroke="#9ed3b4"/>
+  <text x="94" y="516" class="stage">字段级血缘 · 影响面 · 仓库织网</text>
+
+  <!-- Java 桥 -->
+  <rect x="610" y="300" width="370" height="132" rx="14" fill="#fff4e6" stroke="#d99a4e" stroke-width="1.6"/>
+  <text x="630" y="326" class="grp-title">Java 桥 · JVM · 零依赖</text>
+  <text x="630" y="358" class="box-sub">驱动加载 · 连接池 · 事务</text>
+  <text x="630" y="382" class="box-sub">元数据 · 查询执行 · 结果落盘 · 导出</text>
+  <text x="630" y="406" class="box-sub">凭据只在这一侧</text>
+
+  <!-- 数据库 -->
+  <rect x="630" y="500" width="330" height="96" rx="10" fill="#f2eefb" stroke="#9a86c9" stroke-width="1.6"/>
+  <text x="650" y="536" class="box-title">数据库</text>
+  <text x="650" y="560" class="box-sub">任意 JDBC 库 · 驱动由用户自备</text>
+  <text x="650" y="580" class="box-sub">Hive / Transwarp / GaussDB / PG …</text>
+
+  <!-- 连线：TS ↔ Go -->
+  <line x1="300" y1="240" x2="300" y2="300" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text x="310" y="276" class="edge">NDJSON / stdio</text>
+
+  <!-- 连线：TS ↔ Java 桥 -->
+  <line x1="795" y1="240" x2="795" y2="300" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text x="805" y="276" class="edge">NDJSON / stdio</text>
+
+  <!-- 连线：Java 桥 → DB -->
+  <line x1="795" y1="432" x2="795" y2="500" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text x="805" y="472" class="edge">JDBC</text>
+
+  <!-- 禁止：Go ↔ Java 桥 -->
+  <line x1="530" y1="366" x2="610" y2="366" stroke="#dc2626" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="570" y="358" text-anchor="middle" font-size="16" font-weight="700" fill="#dc2626">✕</text>
+  <text x="570" y="392" text-anchor="middle" class="note" fill="#b91c1c">不通信</text>
+
+  <!-- 图例 -->
+  <line x1="60" y1="620" x2="110" y2="620" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text x="120" y="625" class="note">NDJSON 请求 / 响应 / 事件</text>
+  <line x1="330" y1="620" x2="380" y2="620" stroke="#dc2626" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="390" y="625" class="note">禁止路径（analyzer 永不连库、不持有凭据）</text>
+
+  <!-- 阶段注脚 -->
+  <text x="60" y="662" class="note">P0 只做：serve 骨架 + 诊断 + 写回 SQL 校验　│　P1 作用域补全　│　P2 血缘面板　│　P3 元数据快照 + CI</text>
+</svg>

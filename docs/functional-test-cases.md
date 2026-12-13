@@ -150,7 +150,7 @@ node scripts/smoke-test.mjs C:\Repos\.tools\drivers
 | TC-L01 | P1 | commentOnCompletion 默认值 | 新装扩展查看设置 | 默认 `false`，文案说明见 README | A（运行时读取） | ✅ |
 | TC-L02 | P2 | 元数据自定义 SQL | 设置 `metadata.queries` 后刷新 | 规则生效，树/补全数据来自自定义 SQL | M | 待测 |
 | TC-L03 | P2 | 结果缓存上限 | 调小 `result.maxCacheBytes` | 桥侧立即淘汰，超出后旧结果不可取 | M | 待测 |
-| TC-M01 | P0 | VSIX 内容完整 | 解包 VSIX | 含 `out/extension.js`、`media/*/main.js`、`resources/bridge.jar` | A（安装后运行） | ✅ |
+| TC-M01 | P0 | VSIX 内容完整 | 解包 VSIX | 含 `out/extension.js`、`media/*/main.js`、`resources/bridge.jar`；不含 `src/`、`testdata/`、`contracts/`、`docs/` | A（安装后运行） | ✅ |
 | TC-M02 | P0 | 安装后可运行 | 安装 VSIX 后执行 TC-B01 | 功能与开发态一致 | A | ✅ |
 
 ## 四、自动化覆盖对照

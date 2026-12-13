@@ -1,6 +1,6 @@
 # Open DB Client 0.7.2 — VSCodium 功能测试报告
 
-> 被测版本：`build/open-dbclient-0.7.2.vsix`（380 KiB / 23 文件）
+> 被测版本：`build/open-dbclient-0.7.2.vsix`（390 KiB / 20 文件）
 > 测试日期：2026-12-13 ｜ 测试人：自动化（扩展宿主内用例 + CDP 截图）
 > 用例清单：[functional-test-cases.md](functional-test-cases.md) ｜ [整改报告](remediation-0.7.2.md) ｜ [审计报告](code-audit-0.7.2.md)
 

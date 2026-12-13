@@ -27,3 +27,8 @@ package-lock.json
 # bundle, which is where it is needed; in the extension package the README links to it
 # on the repository instead.
 docs/**
+
+# Development material: protocol contracts and analyzer fixtures are read by the checks in this
+# repository, not by the extension at runtime. Shipping them only makes the VSIX larger.
+testdata/**
+contracts/**

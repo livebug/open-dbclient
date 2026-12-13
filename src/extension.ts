@@ -27,6 +27,8 @@ import {
   type AnalyzerLogger,
 } from './analyzer/AnalyzerProcess';
 import { AnalyzerClient } from './analyzer/AnalyzerClient';
+import { AnalyzerDiagnostics } from './analyzer/diagnosticsController';
+import { dialectForScript } from './analyzer/dialect';
 import { WRITEBACK_TIMEOUT_MS, type WritebackGate } from './sql/validateWriteback';
 import { registerConnectionCommands, setDriverContext } from './commands/connectionCommands';
 import { registerQueryCommands } from './commands/queryCommands';
@@ -50,6 +52,14 @@ let bridgeForShutdown: JdbcBridge | undefined;
  * VS Code gives an extension a short window on shutdown to do so.
  */
 let analyzerForShutdown: { readonly process: AnalyzerProcess; readonly client: AnalyzerClient } | undefined;
+
+/**
+ * Mirrors the analyzer's diagnostics into the Problems panel.
+ *
+ * Created during activation whether or not the analyzer is enabled, so the listeners exist by the time
+ * the first keystroke arrives; it stays inert until `setAvailable(true)`.
+ */
+let analyzerDiagnostics: AnalyzerDiagnostics | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   // Before anything else: every message below is written through the catalog, and the first ones are
@@ -124,6 +134,34 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
   };
 
+  /**
+   * Mirrors the analyzer's diagnostics into the Problems panel.
+   *
+   * The dialect is resolved the same way the write-back gate resolves it: the file's `-- @dialect`
+   * directive first, then the product name of the connection it is bound to. No connection and no
+   * directive means no diagnostics, which is the intended "do not guess" behaviour.
+   */
+  const diagnostics = new AnalyzerDiagnostics({
+    analyze: (text, dialect, signal) => {
+      const runtime = analyzerForShutdown;
+      if (!runtime) {
+        throw new Error('The SQL analyzer is not running.');
+      }
+      return runtime.client.analyze(text, dialect, { signal });
+    },
+    isReady: () =>
+      analyzerForShutdown?.client.isReady === true && analyzerForShutdown.client.isInitialized,
+    dialectFor: (document) => {
+      const profile = binding.resolve(document);
+      const product = profile
+        ? connections.capabilities(profile.id)?.databaseProductName
+        : undefined;
+      return dialectForScript(document.getText(), product);
+    },
+    logger: analyzerLogger,
+  });
+  analyzerDiagnostics = diagnostics;
+
   const dependencies: CommandDependencies = {
     context,
     extensionUri: context.extensionUri,
@@ -183,6 +221,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     onConnectionStateChanged,
     virtualDocuments,
     virtualDocuments.register(),
+    diagnostics,
 
     connectionsView,
 
@@ -300,6 +339,8 @@ export async function deactivate(): Promise<void> {
   // The analyzer holds no state worth a graceful goodbye, but asking it to exit is what keeps a stray
   // process from outliving the window.
   await stopAnalyzer();
+  analyzerDiagnostics?.dispose();
+  analyzerDiagnostics = undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -482,6 +523,9 @@ async function startAnalyzer(context: vscode.ExtensionContext): Promise<void> {
         handshake.dialects.join(', '),
       ),
     );
+    // Only now: diagnostics need a handshake, and a process that is merely spawned may still be
+    // speaking a different protocol.
+    analyzerDiagnostics?.setAvailable(true);
   } catch (error) {
     // Kept running: a failed handshake is often a stale binary that the supervisor will restart, and
     // every consumer fails open in the meantime.
@@ -493,6 +537,9 @@ async function startAnalyzer(context: vscode.ExtensionContext): Promise<void> {
 async function stopAnalyzer(): Promise<void> {
   const runtime = analyzerForShutdown;
   analyzerForShutdown = undefined;
+  // Cleared before the process goes: a red dot from an analyzer that is no longer there is one the
+  // user has no way to dismiss.
+  analyzerDiagnostics?.setAvailable(false);
   if (!runtime) {
     return;
   }

@@ -90,7 +90,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-13]
+        # Ubuntu is available now. The runner image does not currently provide a macOS runner, so
+        # adding one only leaves the job queued forever; the installer and run.mjs stay
+        # cross-platform for when one is enabled.
+        os: [ubuntu-24.04]
     steps:
       - name: Check out
         uses: actions/checkout@v7

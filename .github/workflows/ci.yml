@@ -82,3 +82,67 @@ jobs:
           name: open-dbclient-vsix
           path: build/*.vsix
           if-no-files-found: error
+
+  integration:
+    name: Integration (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build extension and JDBC bridge
+        run: npm run compile && npm run bridge:compile
+
+      - name: Fetch JDBC drivers
+        run: |
+          mkdir -p "$DRIVER_DIR"
+          curl -fsSL -o "$DRIVER_DIR/sqlite-jdbc.jar" \
+            https://repo1.maven.org/maven2/org/xerial/sqlite-jdbc/3.47.1.0/sqlite-jdbc-3.47.1.0.jar
+          curl -fsSL -o "$DRIVER_DIR/slf4j-api.jar" \
+            https://repo1.maven.org/maven2/org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar
+          curl -fsSL -o "$DRIVER_DIR/h2.jar" \
+            https://repo1.maven.org/maven2/com/h2database/h2/2.3.232/h2-2.3.232.jar
+
+      - name: Install VSCodium
+        id: vscodium
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: echo "exe=$(node scripts/integration/install-vscodium.mjs)" >> "$GITHUB_OUTPUT"
+
+      - name: Install Linux display dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgtk-3-0 libnss3 libasound2t64 libgbm1 libxss1
+
+      - name: Integration tests (Linux)
+        if: runner.os == 'Linux'
+        env:
+          VSCODIUM: ${{ steps.vscodium.outputs.exe }}
+        run: xvfb-run -a --server-args="-screen 0 1280x1024x24" npm run test:integration -- --drivers "$DRIVER_DIR"
+
+      - name: Integration tests (macOS)
+        if: runner.os == 'macOS'
+        env:
+          VSCODIUM: ${{ steps.vscodium.outputs.exe }}
+        run: npm run test:integration -- --drivers "$DRIVER_DIR"

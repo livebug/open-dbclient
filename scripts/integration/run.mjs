@@ -34,7 +34,12 @@ const h2DatabasePath = join(base, 'h2demo');
 const storageDir = join(userData, 'User', 'globalStorage', 'open-dbclient.open-dbclient');
 const driverDir = join(storageDir, 'drivers');
 
-const defaultCodium = 'D:\\VSCodium\\VSCodium.exe';
+const defaultCodium =
+  process.platform === 'win32'
+    ? 'D:\\VSCodium\\VSCodium.exe'
+    : process.platform === 'darwin'
+      ? '/Applications/VSCodium.app/Contents/MacOS/Electron'
+      : '/usr/share/codium/codium';
 const codium = process.env.VSCODIUM ?? defaultCodium;
 
 const driverArgument = process.argv.indexOf('--drivers');
@@ -349,7 +354,7 @@ async function main() {
         DSH_INTEGRATION_SHOTS: screenshots ? shotsDir : '',
         DSH_INTEGRATION_H2: hasH2 ? '1' : '',
         JAVA_HOME: javaHome,
-        PATH: `${join(javaHome, 'bin')};${process.env.PATH ?? ''}`,
+        PATH: `${join(javaHome, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
       },
     });
   } catch (error) {

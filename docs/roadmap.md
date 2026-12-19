@@ -43,7 +43,7 @@ flowchart LR
 
 ### P3 交付与生态
 
-- 跨平台集成测试矩阵（#7）：macOS/Linux 的 VSCodium 集成测试；Linux 需配套显示环境。
+- 跨平台集成测试矩阵（#7）：**Ubuntu 24.04 已接入 CI 并通过**（VSCodium 自动安装 + xvfb）；macOS 运行器当前不可用（`macos-14` 被标 unsupported，`macos-13` 持续排队），安装脚本与 run.mjs 已保持跨平台，待运行器可用后补 macOS。
 - UI 自动化（#6）：导出对话框、连接表单、取消/断开、桥崩溃恢复。
 - 发布：是否上 VS Code Marketplace 与 #15 一并决定。
 
@@ -57,7 +57,7 @@ flowchart LR
 | [#4](https://github.com/livebug/open-dbclient/issues/4) | 事务超时后台触发 | ✅ 已修 |
 | [#5](https://github.com/livebug/open-dbclient/issues/5) | 健康订阅断线不回收 | ✅ 已修 |
 | [#6](https://github.com/livebug/open-dbclient/issues/6) | 手工用例自动化 | 开放；自动化框架待拍板 |
-| [#7](https://github.com/livebug/open-dbclient/issues/7) | 集成测试补 macOS/Linux | 开放；可独立推进 |
+| [#7](https://github.com/livebug/open-dbclient/issues/7) | 集成测试补 macOS/Linux | 开放；Ubuntu 已接入，macOS 运行器暂不可用 |
 | [#8](https://github.com/livebug/open-dbclient/issues/8) | XLSX 数值/日期成文本 | ✅ 已修 |
 | [#9](https://github.com/livebug/open-dbclient/issues/9) | INSERT 导出整批内存 | ✅ 已修 |
 | [#10](https://github.com/livebug/open-dbclient/issues/10) | MySQL 反斜杠改写 | ✅ 已修（桥 + 扩展写回） |

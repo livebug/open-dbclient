@@ -119,10 +119,12 @@ function executableIn(extracted) {
 
 function extract(archive, target) {
   mkdirSync(target, { recursive: true });
+  // Keep the child's stdout quiet: stdout of this script is the executable path contract.
+  const quietStdout = { stdio: ['ignore', 'ignore', 'inherit'] };
   if (PLATFORM === 'linux') {
-    execFileSync('tar', ['-xzf', archive, '-C', target], { stdio: 'inherit' });
+    execFileSync('tar', ['-xzf', archive, '-C', target], quietStdout);
   } else if (PLATFORM === 'darwin') {
-    execFileSync('ditto', ['-x', '-k', archive, target], { stdio: 'inherit' });
+    execFileSync('ditto', ['-x', '-k', archive, target], quietStdout);
     try {
       // GitHub's runner marks downloads; clear it so the app can be launched in the test window.
       execFileSync('xattr', ['-dr', 'com.apple.quarantine', target], { stdio: 'ignore' });
@@ -131,7 +133,7 @@ function extract(archive, target) {
     }
   } else {
     // Windows 10+ includes bsdtar, which extracts zip archives.
-    execFileSync('tar', ['-xf', archive, '-C', target], { stdio: 'inherit' });
+    execFileSync('tar', ['-xf', archive, '-C', target], quietStdout);
   }
 }
 

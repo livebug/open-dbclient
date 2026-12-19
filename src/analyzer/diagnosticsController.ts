@@ -21,7 +21,10 @@ export interface AnalyzerDiagnosticsOptions {
     text: string,
     dialect: AnalyzerDialect,
     signal: AbortSignal,
+    connectionId?: string,
   ) => Promise<AnalyzeResult>;
+  /** The connection the document is bound to, so the analyzer can receive column metadata. */
+  readonly connectionFor?: (document: vscode.TextDocument) => string | undefined;
   /**
    * True when the analyzer is enabled, running and has completed its handshake.
    *
@@ -183,6 +186,7 @@ export class AnalyzerDiagnostics implements vscode.Disposable {
       return;
     }
 
+    const connectionId = this.options.connectionFor?.(document);
     const version = document.version;
     const token = ++this.token;
     this.inFlight?.abort();
@@ -190,7 +194,7 @@ export class AnalyzerDiagnostics implements vscode.Disposable {
     this.inFlight = controller;
 
     try {
-      const result = await this.options.analyze(text, dialect, controller.signal);
+      const result = await this.options.analyze(text, dialect, controller.signal, connectionId);
       if (!this.isCurrent(token, document, version, controller)) {
         return;
       }

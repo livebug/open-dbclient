@@ -5,6 +5,7 @@ import {
   type AnalyzeResult,
   type AnalyzerEventFrame,
   type AnalyzerInfo,
+  type CatalogTable,
   type InitializeResult,
   type PongResult,
   type SplitStatement,
@@ -199,6 +200,19 @@ export class AnalyzerClient implements AnalyzerDisposable {
       { timeoutMs: options?.timeoutMs ?? DEFAULT_TIMEOUT_MS, signal: options?.signal },
     );
     return result.statements ?? [];
+  }
+
+  /** Pushes column metadata for tables the script needs, so the analyzer can resolve them. */
+  async upsertCatalog(
+    connectionId: string,
+    tables: readonly CatalogTable[],
+    options?: AnalyzerRequestOptions,
+  ): Promise<void> {
+    await this.request(
+      Methods.catalogUpsert,
+      { connectionId, tables },
+      { timeoutMs: options?.timeoutMs ?? DEFAULT_TIMEOUT_MS, signal: options?.signal },
+    );
   }
 
   /** Drops the catalog one connection pushed, so a reconnect cannot analyse against stale columns. */

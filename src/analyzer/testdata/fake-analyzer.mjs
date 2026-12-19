@@ -107,6 +107,7 @@ function handle(frame) {
       });
       return;
 
+    case 'catalog.upsert':
     case 'catalog.clear':
       respond(id, {});
       return;

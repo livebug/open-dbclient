@@ -24,10 +24,12 @@ import { JavaNotFoundError } from './bridge/JavaLocator';
 import {
   AnalyzerProcess,
   resolveAnalyzerBinary,
+  type AnalyzerDisposable,
   type AnalyzerLogger,
 } from './analyzer/AnalyzerProcess';
 import { AnalyzerClient } from './analyzer/AnalyzerClient';
 import { AnalyzerDiagnostics } from './analyzer/diagnosticsController';
+import { catalogTableOf, missingRequiredTables, qualifiedRequiredTable, requiredTableKey } from './analyzer/catalog';
 import { dialectForScript } from './analyzer/dialect';
 import { WRITEBACK_TIMEOUT_MS, type WritebackGate } from './sql/validateWriteback';
 import { registerConnectionCommands, setDriverContext } from './commands/connectionCommands';
@@ -52,6 +54,18 @@ let bridgeForShutdown: JdbcBridge | undefined;
  * VS Code gives an extension a short window on shutdown to do so.
  */
 let analyzerForShutdown: { readonly process: AnalyzerProcess; readonly client: AnalyzerClient } | undefined;
+
+/**
+ * Tables whose columns were already pushed to the analyzer, per connection.
+ *
+ * Kept outside the analyzer process because that process can be replaced: a restart gets an empty
+ * catalog, so the next analysis must push again. Cleared on analyzer start/stop and connection state
+ * changes.
+ */
+const pushedAnalyzerTables = new Map<string, Set<string>>();
+
+/** Watches the analyzer process so a crash/restart also forgets the pushed catalog. */
+let analyzerCatalogReset: AnalyzerDisposable | undefined;
 
 /**
  * Mirrors the analyzer's diagnostics into the Problems panel.
@@ -142,13 +156,52 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
    * directive means no diagnostics, which is the intended "do not guess" behaviour.
    */
   const diagnostics = new AnalyzerDiagnostics({
-    analyze: (text, dialect, signal) => {
+    analyze: async (text, dialect, signal, connectionId) => {
       const runtime = analyzerForShutdown;
       if (!runtime) {
         throw new Error('The SQL analyzer is not running.');
       }
-      return runtime.client.analyze(text, dialect, { signal });
+      const first = await runtime.client.analyze(text, dialect, { signal, connectionId });
+      if (!connectionId || first.requires.length === 0) {
+        return first;
+      }
+
+      // The analyzer asked for physical tables. Read their columns (through the normal metadata
+      // cache, so this is not a database round trip per keystroke), push them under the connection
+      // id, then analyze once more with the same text hash. Its AST cache is reused; only the
+      // catalog-dependent parts of the result change.
+      const pushed = pushedAnalyzerTables.get(connectionId) ?? new Set<string>();
+      pushedAnalyzerTables.set(connectionId, pushed);
+      const missing = missingRequiredTables(first.requires, pushed);
+      if (missing.length === 0) {
+        return first;
+      }
+      const tables = [];
+      for (const required of missing) {
+        const columns = await metadataCache.columnsFor(
+          connectionId,
+          qualifiedRequiredTable(required),
+          500,
+        );
+        if (columns.length === 0) {
+          // A failed or empty read must not be pushed as "this table has no columns". The cache's
+          // failure backoff keeps the next keystroke from repeating the metadata call.
+          continue;
+        }
+        tables.push(catalogTableOf(required, columns));
+        pushed.add(requiredTableKey(required));
+      }
+      if (tables.length === 0) {
+        return first;
+      }
+      await runtime.client.upsertCatalog(connectionId, tables, { signal });
+      return runtime.client.analyze(text, dialect, {
+        signal,
+        connectionId,
+        textHash: first.textHash,
+      });
     },
+    connectionFor: (document) => binding.resolve(document)?.id,
     isReady: () =>
       analyzerForShutdown?.client.isReady === true && analyzerForShutdown.client.isInitialized,
     dialectFor: (document) => {
@@ -160,6 +213,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
     logger: analyzerLogger,
   });
+  // The analyzer catalog is per connection. A connect/disconnect changes what those tables mean,
+  // and a reconnect must not leave stale columns behind.
+  context.subscriptions.push(
+    connections.onDidChangeState((profileId) => {
+      pushedAnalyzerTables.delete(profileId);
+      const runtime = analyzerForShutdown;
+      if (runtime?.client.isReady) {
+        void runtime.client.clearCatalog(profileId).catch(() => undefined);
+      }
+    }),
+  );
   analyzerDiagnostics = diagnostics;
 
   const dependencies: CommandDependencies = {
@@ -511,6 +575,15 @@ async function startAnalyzer(context: vscode.ExtensionContext): Promise<void> {
 
   const analyzerProcess = new AnalyzerProcess({ binaryPath, logger: analyzerLogger });
   const client = new AnalyzerClient({ process: analyzerProcess, logger: analyzerLogger });
+  pushedAnalyzerTables.clear();
+  analyzerCatalogReset?.dispose();
+  analyzerCatalogReset = analyzerProcess.onDidChangeState((state) => {
+    if (state === 'failed' || state === 'stopped' || state === 'stopping') {
+      // The process loses its in-memory catalog on a stop or crash; the next analysis must push
+      // the required tables again.
+      pushedAnalyzerTables.clear();
+    }
+  });
   analyzerForShutdown = { process: analyzerProcess, client };
 
   try {
@@ -537,6 +610,9 @@ async function startAnalyzer(context: vscode.ExtensionContext): Promise<void> {
 async function stopAnalyzer(): Promise<void> {
   const runtime = analyzerForShutdown;
   analyzerForShutdown = undefined;
+  pushedAnalyzerTables.clear();
+  analyzerCatalogReset?.dispose();
+  analyzerCatalogReset = undefined;
   // Cleared before the process goes: a red dot from an analyzer that is no longer there is one the
   // user has no way to dismiss.
   analyzerDiagnostics?.setAvailable(false);

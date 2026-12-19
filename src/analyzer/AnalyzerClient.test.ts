@@ -164,6 +164,19 @@ test('validate answers both ways', async () => {
   }
 });
 
+test('catalog.upsert accepts table metadata for the connection', async () => {
+  const { client, analyzer } = clientFor('normal');
+  try {
+    await client.upsertCatalog('c1', [
+      { schema: 'public', table: 'orders', columns: [{ name: 'id', type: 'bigint', primaryKey: true }] },
+    ]);
+    await client.clearCatalog('c1');
+  } finally {
+    client.dispose();
+    await analyzer.stop();
+  }
+});
+
 test('split returns the ranges the server sent', async () => {
   const { client, analyzer } = clientFor('normal');
   try {

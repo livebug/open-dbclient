@@ -32,7 +32,7 @@ flowchart LR
 ### P1 分析器闭环（下一步）
 
 - **Go 侧**：`analyzer.format` 已实现（#21 关闭，`unisql-render` v0.3.0）；拍板补全上下文协议（#22，推荐方案 A：`analyze` 增补 clause/标识符区间，保持热路径无 IPC）。
-- **契约基线**：AST 规范已定为 [027-UniSqlAST标准规范](https://github.com/livebug/antlr4-sql-go/blob/master/docs/design/027-UniSqlAST标准规范.md)（v1.0）——插件侧只需按 027 的规范形态与兼容形态读取 Astdict，不按方言分支；Hive/StaSql/PgSQL 的核心合规项（JOIN、star、DISTINCT、LIMIT、位置、CTE、CASE、CREATE cols、逗号 FROM）已全部对齐（#14/#24/#25/#26/#27 关闭）；DB2 已结构化 13/13 构造（`b251383`，**v0.1.0**），剩余 schema 拆分、group_by/setop 等见 #19。剩余：字面量 `kind` 为可选扩展；#22/#23 待决策。
+- **契约基线**：AST 规范已定为 [027-UniSqlAST标准规范](https://github.com/livebug/antlr4-sql-go/blob/master/docs/design/027-UniSqlAST标准规范.md)（v1.0）——插件侧只需按 027 的规范形态与兼容形态读取 Astdict，不按方言分支；Hive/StaSql/PgSQL 的核心合规项（JOIN、star、DISTINCT、LIMIT、位置、CTE、CASE、CREATE cols、逗号 FROM）已全部对齐（#14/#24/#25/#26/#27 关闭）；DB2 已结构化 13/13 构造并补 schema 拆分/GROUP BY/setop/VALUES 粒度（`7b38c92`，**v0.2.0**），剩余部分表达式 raw、上游 grammar 缺口与 DB2 for i 见 #19。剩余：字面量 `kind` 为可选扩展；#22/#23 待决策。
 - **库侧技术债/方言**：lineage 的 `analysis` 兼容别名已清理并发布 **v0.10.0**（#17 第 1/2 项；cli/lsp/conformance 已迁移，CI 通过）；PgSQL 的 PL/pgSQL 简单 `BEGIN...END` 体已结构化到 `create_routine.sub_stmts`（#20 第一阶段，**v0.7.0**）；控制流 AST 表示待 #28 决策；ast 转换缺口（LIMIT/cols/using/MERGE values/BETWEEN/Loc 等）已修复并发布 **v0.4.0**（#8 覆盖率 91%）。#17 剩余 release.sh 与 serve `tables` 两项。
 - **插件侧**（#1）：补全消费 Go scopes（保留本地兜底）；血缘面板；`repoScan`/`query` 影响面 UI；format provider 已接入。
 - **已完成**：两段式元数据——`analyze` 带 `connectionId`，按 `requires` 经 MetadataCache 取列后 `catalog.upsert` 再重分析；analyzer 重启/连接变化会清空已推送集合并调用 `catalog.clear`。

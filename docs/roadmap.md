@@ -12,13 +12,13 @@
 | Java 桥 | 151 项测试通过，B-2/B-3/B-4/B-5 与 I-1/I-2/I-3/I-7 已修 |
 | 扩展 | 诊断/写回校验已接 analyzer；补全仍用本地 `sqlContext`，未消费 Go scopes |
 | 分析器 | `serve` 已实现诊断/split/scopes/lineage/repoScan/query；`format` 缺失 |
-| issue | open-dbclient #1/#6/#7/#15；antlr4-sql-go #21/#22 |
+| issue | open-dbclient #6/#7/#15；antlr4-sql-go #17/#20/#22/#23/#28/#29/#30/#32/#40 |
 
 ## 阶段路线
 
 ```mermaid
 flowchart LR
-    P0["P0 基础稳固<br/>桥健壮性 / 导出正确性<br/>✅ 2026-12-19"] --> P1["P1 分析器闭环<br/>format · 补全 scopes · 血缘/影响面 UI<br/>依赖 #21 / #22"]
+    P0["P0 基础稳固<br/>桥健壮性 / 导出正确性<br/>✅ 2026-12-19"] --> P1["P1 分析器闭环<br/>format · 补全 scopes · 血缘/影响面 UI<br/>依赖 #22"]
     P1 --> P2["P2 ETL IDE 楔子<br/>项目模型 · DAG · 增量 · 断言 · CLI<br/>待 #15 定方向"]
     P2 --> P3["P3 交付与生态<br/>CI 矩阵 #7 · UI 自动化 #6 · 发布方式"]
 ```
@@ -72,5 +72,13 @@ flowchart LR
 | [#13](https://github.com/livebug/open-dbclient/issues/13) | 文档遗留旧路径 | ✅ 已修 |
 | [#14](https://github.com/livebug/open-dbclient/issues/14) | `Long.MIN_VALUE` 分支 | ✅ 已修 |
 | [#15](https://github.com/livebug/open-dbclient/issues/15) | 决策：ETL IDE 的切入场景与发布方式 | 待拍板 |
-| [#21](https://github.com/livebug/antlr4-sql-go/issues/21) | 实现 analyzer.format | 待做 |
+| [#21](https://github.com/livebug/antlr4-sql-go/issues/21) | 实现 analyzer.format | ✅ 已实现（analyzer.format + TS 接入） |
 | [#22](https://github.com/livebug/antlr4-sql-go/issues/22) | 决策：补全上下文协议 | 待拍板 |
+| [#17](https://github.com/livebug/antlr4-sql-go/issues/17) | 技术债收尾（别名/测试/ast_probe/release.sh/serve Tables） | 开放；仅剩 release.sh chore 提交 |
+| [#20](https://github.com/livebug/antlr4-sql-go/issues/20) | PgSQL 过程体结构化 | 首阶段完成；控制流由 #28 跟踪 |
+| [#23](https://github.com/livebug/antlr4-sql-go/issues/23) | 决策：CREATE TABLE 约束 AST | 待拍板 |
+| [#28](https://github.com/livebug/antlr4-sql-go/issues/28) | 决策：PL/pgSQL 控制流 AST | 待拍板 |
+| [#29](https://github.com/livebug/antlr4-sql-go/issues/29) | 决策：GROUPING SETS/ROLLUP/CUBE AST | 待拍板 |
+| [#30](https://github.com/livebug/antlr4-sql-go/issues/30) | 决策：DB2 for i 支持范围 | 待拍板 |
+| [#32](https://github.com/livebug/antlr4-sql-go/issues/32) | DB2 LUW 残余缺口跟踪 | 跟踪中（括号谓词、Astnode LIKE escape、上游 WIP 等） |
+| [#40](https://github.com/livebug/antlr4-sql-go/issues/40) | lineage 仓库级报告/Mermaid 裸表名 | 修复中（v0.13.2 对齐） |

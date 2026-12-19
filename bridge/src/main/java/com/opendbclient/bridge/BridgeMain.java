@@ -10,6 +10,8 @@ import java.io.PrintStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -75,14 +77,14 @@ public final class BridgeMain {
 
         Args parsed = parseArgs(args);
         if (parsed.listenPort() > 0) {
-            runListenServer(parsed.listenPort(), parsed.token(), diagnostics);
+            runListenServer(parsed.listenPort(), parsed.token(), parsed.exportRoot(), diagnostics);
         } else {
-            runStdio(protocolOut, diagnostics);
+            runStdio(protocolOut, diagnostics, parsed.exportRoot());
         }
     }
 
     /** {@code --stdio} (default): one connection over stdin/stdout, owned by the caller. */
-    private static void runStdio(PrintStream protocolOut, PrintStream diagnostics) {
+    private static void runStdio(PrintStream protocolOut, PrintStream diagnostics, Path exportRoot) {
         FileInputStream rawIn = new FileInputStream(FileDescriptor.in);
         BufferedReader protocolIn = new BufferedReader(
                 new InputStreamReader(rawIn, StandardCharsets.UTF_8));
@@ -96,7 +98,7 @@ public final class BridgeMain {
                 // Best-effort; the explicit process exit is the real guarantee.
             }
         });
-        BridgeServices services = new BridgeServices(new ServerMetrics());
+        BridgeServices services = new BridgeServices(new ServerMetrics(), exportRoot);
         registerShutdownHook(services, null, protocolOut, diagnostics);
         services.registerHandlers(server);
 
@@ -115,9 +117,9 @@ public final class BridgeMain {
     }
 
     /** {@code --listen <port>}: a shared server serving any number of connections. */
-    private static void runListenServer(int port, String token, PrintStream diagnostics) {
+    private static void runListenServer(int port, String token, Path exportRoot, PrintStream diagnostics) {
         ServerMetrics metrics = new ServerMetrics();
-        BridgeServices services = new BridgeServices(metrics);
+        BridgeServices services = new BridgeServices(metrics, exportRoot);
         ExecutorService workers = newWorkerPool();
         registerShutdownHook(services, workers, null, diagnostics);
 
@@ -197,17 +199,16 @@ public final class BridgeMain {
         }, "bridge-shutdown"));
     }
 
-    private record Args(int listenPort, String token) {
+    private record Args(int listenPort, String token, Path exportRoot) {
     }
 
     private static Args parseArgs(String[] args) {
         int listenPort = -1;
         String token = null;
+        Path exportRoot = null;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
-                case "--stdio" -> {
-                    return new Args(-1, null);
-                }
+                case "--stdio" -> listenPort = -1;
                 case "--listen", "-p", "--port" -> {
                     if (i + 1 >= args.length) {
                         Log.error("%s requires a port number", args[i]);
@@ -231,10 +232,27 @@ public final class BridgeMain {
                     }
                     token = args[++i];
                 }
+                case "--export-root" -> {
+                    if (i + 1 >= args.length) {
+                        Log.error("--export-root requires a directory");
+                        System.exit(2);
+                    }
+                    try {
+                        Path root = Path.of(args[++i]).toAbsolutePath().normalize();
+                        if (!Files.isDirectory(root)) {
+                            Log.error("--export-root is not a directory: %s", root);
+                            System.exit(2);
+                        }
+                        exportRoot = root;
+                    } catch (RuntimeException invalid) {
+                        Log.error("invalid --export-root path: %s", args[i]);
+                        System.exit(2);
+                    }
+                }
                 default -> Log.warn("ignoring unknown argument: %s", args[i]);
             }
         }
-        return new Args(listenPort, token);
+        return new Args(listenPort, token, exportRoot);
     }
 
     private static String firstNonBlank(String... candidates) {

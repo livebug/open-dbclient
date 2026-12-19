@@ -57,12 +57,12 @@ public final class SqlInsertExport implements ExportTarget {
     private final int rowsPerStatement;
     private final String statementTerminator;
     private final String quote;
+    private final boolean backslashEscapes;
 
     private Writer writer;
     private List<ResultColumn> columns;
     private String columnList;
     private int rowsInBatch;
-    private StringBuilder batch;
 
     /**
      * @param quote identifier quote character reported by the driver, or {@code null}/empty when the
@@ -74,6 +74,22 @@ public final class SqlInsertExport implements ExportTarget {
             int rowsPerStatement,
             String statementTerminator,
             String quote) {
+        this(target, tableName, rowsPerStatement, statementTerminator, quote, false);
+    }
+
+    /**
+     * @param backslashEscapes whether backslashes inside string literals must be doubled, as MySQL
+     *                         and MariaDB do by default. Pass false for standard SQL, where a
+     *                         backslash is an ordinary character. Callers exporting a result from a
+     *                         MySQL-family connection should set this; the option overrides it.
+     */
+    public SqlInsertExport(
+            Path target,
+            String tableName,
+            int rowsPerStatement,
+            String statementTerminator,
+            String quote,
+            boolean backslashEscapes) {
         this.target = target;
         this.tableName = tableName;
         this.quote = quote == null ? "" : quote;
@@ -82,6 +98,7 @@ public final class SqlInsertExport implements ExportTarget {
         this.statementTerminator = statementTerminator == null || statementTerminator.isEmpty()
                 ? ";"
                 : statementTerminator;
+        this.backslashEscapes = backslashEscapes;
     }
 
     @Override
@@ -105,23 +122,27 @@ public final class SqlInsertExport implements ExportTarget {
 
     @Override
     public void row(List<Object> values) throws IOException {
+        // Stream each row straight into the writer instead of accumulating a whole batch: one wide
+        // CLOB row times rowsPerStatement could otherwise hold hundreds of megabytes in memory.
         if (rowsInBatch == 0) {
-            batch = new StringBuilder(256);
-            batch.append("INSERT INTO ").append(referenceTable)
-                    .append(" (").append(columnList).append(") VALUES\n");
+            writer.write("INSERT INTO ");
+            writer.write(referenceTable);
+            writer.write(" (");
+            writer.write(columnList);
+            writer.write(") VALUES\n");
         } else {
-            batch.append(",\n");
+            writer.write(",\n");
         }
 
-        batch.append('(');
+        writer.write('(');
         for (int i = 0; i < values.size(); i++) {
             if (i > 0) {
-                batch.append(", ");
+                writer.write(", ");
             }
             ResultColumn column = i < columns.size() ? columns.get(i) : null;
-            batch.append(literal(values.get(i), column));
+            writer.write(literal(values.get(i), column));
         }
-        batch.append(')');
+        writer.write(')');
 
         rowsInBatch++;
         if (rowsInBatch >= rowsPerStatement) {
@@ -150,9 +171,9 @@ public final class SqlInsertExport implements ExportTarget {
         if (rowsInBatch == 0 || writer == null) {
             return;
         }
-        writer.write(batch.append(statementTerminator).append("\n").toString());
+        writer.write(statementTerminator);
+        writer.write('\n');
         rowsInBatch = 0;
-        batch = null;
     }
 
     /**
@@ -161,7 +182,7 @@ public final class SqlInsertExport implements ExportTarget {
      * @param column the column the value came from, used to decide whether a numeric-looking string
      *               should stay unquoted
      */
-    private static String literal(Object value, ResultColumn column) {
+    private String literal(Object value, ResultColumn column) {
         if (value == null) {
             return "NULL";
         }
@@ -198,9 +219,15 @@ public final class SqlInsertExport implements ExportTarget {
         return literal.append('\'').toString();
     }
 
-    /** Doubles embedded single quotes, which every SQL dialect understands. */
-    private static String quote(String text) {
-        return "'" + text.replace("'", "''") + "'";
+    /**
+     * Quotes a string literal. Doubling embedded single quotes works on every SQL dialect; doubling
+     * backslashes as well is only correct where the database treats backslash as an escape
+     * character (MySQL/MariaDB by default), so it is controlled by the {@code backslashEscapes}
+     * option rather than applied unconditionally.
+     */
+    private String quote(String text) {
+        String escaped = backslashEscapes ? text.replace("\\", "\\\\") : text;
+        return "'" + escaped.replace("'", "''") + "'";
     }
 
     /**

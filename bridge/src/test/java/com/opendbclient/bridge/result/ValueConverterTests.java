@@ -36,6 +36,7 @@ public final class ValueConverterTests {
         runner.test("a Clob is read into its full text", ValueConverterTests::clobIsRead);
         runner.test("a CLOB beyond the display limit is only cut for display", ValueConverterTests::clobDisplayIsCut);
         runner.test("exact numbers travel as strings", ValueConverterTests::exactNumbers);
+        runner.test("Long.MIN_VALUE is text, not a sign-overflowed number", ValueConverterTests::mostNegativeLongIsText);
         runner.test("NaN is stored as a recognisable string", ValueConverterTests::nanIsText);
         runner.test("an SQL array is projected element by element", ValueConverterTests::arrayProjection);
     }
@@ -111,6 +112,17 @@ public final class ValueConverterTests {
                 ValueConverter.toStoredValue(new BigInteger("9007199254740993")),
                 "a large integer becomes text");
         Assert.equal(17L, ValueConverter.toStoredValue(BigInteger.valueOf(17)), "a small BigInteger stays numeric");
+    }
+
+    private static void mostNegativeLongIsText() throws SQLException {
+        // abs(Long.MIN_VALUE) overflows back to Long.MIN_VALUE; a sign-based check must still treat it
+        // as outside the exact JSON range and keep it as text.
+        Assert.equal("-9223372036854775808", Long.toString(Long.MIN_VALUE), "the fixture is Long.MIN_VALUE");
+        Assert.equal(Long.toString(Long.MIN_VALUE), ValueConverter.toStoredValue(Long.MIN_VALUE),
+                "Long.MIN_VALUE cannot be a JavaScript number");
+        Assert.equal(Long.toString(Long.MAX_VALUE), ValueConverter.toStoredValue(Long.MAX_VALUE),
+                "Long.MAX_VALUE cannot be a JavaScript number either");
+        Assert.equal(42L, ValueConverter.toStoredValue(42L), "an ordinary long stays numeric");
     }
 
     private static void nanIsText() throws SQLException {

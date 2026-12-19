@@ -493,6 +493,18 @@ public final class ConnectionRegistry {
         for (String connectionId : List.copyOf(entries.keySet())) {
             closeUnderLock(connectionId);
         }
+        transactions.close();
+    }
+
+    /**
+     * Closes one connection without the tenant check.
+     *
+     * <p>Only for the per-connection cleanup of a dropping client in {@code --listen} mode: the
+     * server tracks the ids opened over its socket and releases them when that socket closes. A
+     * normal caller must go through {@link #close(String, String)}, which enforces ownership.
+     */
+    public boolean closeForSession(String connectionId) {
+        return closeUnderLock(connectionId);
     }
 
     /**

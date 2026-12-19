@@ -10,8 +10,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.sql.Types;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -64,6 +72,12 @@ public final class XlsxExport implements ExportTarget {
     /** Excel's hard limit on the characters in one cell. */
     static final int EXCEL_MAX_CELL_TEXT = 32_767;
 
+    /** A numeric literal that Excel can read as a number, matching SqlInsertExport's rule. */
+    private static final Pattern NUMERIC_LITERAL = Pattern.compile("[-+]?\\d+(\\.\\d+)?([eE][-+]?\\d+)?");
+
+    /** Excel's date epoch (the 1900 date system compensates for the non-existent 1900-02-29). */
+    private static final LocalDate EXCEL_EPOCH = LocalDate.of(1899, 12, 30);
+
     /** Placed after a truncated cell value; the count makes the loss visible in the file itself. */
     private static final String CELL_TRUNCATION_PREFIX = "… [";
     private static final String CELL_TRUNCATION_SUFFIX = " more characters omitted]";
@@ -86,6 +100,7 @@ public final class XlsxExport implements ExportTarget {
     private Writer sheetWriter;
     private int rowsInSheet;
     private int sheetNumber;
+    private List<ResultColumn> columns = List.of();
 
     public XlsxExport(Path target, int maxRowsPerSheet, boolean includeHeader, boolean useColumnRemarks) {
         this.target = target;
@@ -97,6 +112,7 @@ public final class XlsxExport implements ExportTarget {
 
     @Override
     public void begin(List<ResultColumn> columns) throws IOException {
+        this.columns = List.copyOf(columns);
         startSheet(columns, true);
     }
 
@@ -106,7 +122,7 @@ public final class XlsxExport implements ExportTarget {
             // Roll over: finish the current worksheet and begin another.
             startSheet(null, false);
         }
-        writeRow(values);
+        writeRow(values, true);
     }
 
     @Override
@@ -150,7 +166,7 @@ public final class XlsxExport implements ExportTarget {
             for (ResultColumn column : columns) {
                 header.add(ExportTarget.headerLabel(column, useColumnRemarks));
             }
-            writeRow(header);
+            writeRow(header, false);
         }
     }
 
@@ -164,7 +180,7 @@ public final class XlsxExport implements ExportTarget {
         currentSheetFile = null;
     }
 
-    private void writeRow(List<Object> values) throws IOException {
+    private void writeRow(List<Object> values, boolean applyColumnTypes) throws IOException {
         if (values.size() > EXCEL_MAX_COLUMNS) {
             // The whole workbook would be unopenable, and the user's only clue would be Excel's
             // "we found a problem with some content" dialog. Refusing says which limit was hit.
@@ -189,16 +205,117 @@ public final class XlsxExport implements ExportTarget {
                 sheetWriter.write("<c r=\"" + reference + "\" t=\"b\"><v>" + (flag ? "1" : "0") + "</v></c>");
             } else if (value instanceof Number number) {
                 sheetWriter.write("<c r=\"" + reference + "\"><v>" + number + "</v></c>");
+            } else if (applyColumnTypes && value instanceof String text
+                    && writeTypedCell(reference, text, i)) {
+                // The typed cell (numeric or date) has been written by writeTypedCell.
             } else {
                 // renderText turns binary into Base64; truncation happens before XML escaping, because
                 // Excel's limit applies to the decoded cell text rather than the entity-escaped form.
-                String text = truncateCellText(ExportTarget.renderText(value));
+                String rendered = truncateCellText(ExportTarget.renderText(value));
                 sheetWriter.write("<c r=\"" + reference + "\" t=\"inlineStr\"><is><t xml:space=\"preserve\">"
-                        + escapeXml(text) + "</t></is></c>");
+                        + escapeXml(rendered) + "</t></is></c>");
             }
         }
 
         sheetWriter.write("</row>");
+    }
+
+    /**
+     * Writes a value that the column's SQL type lets Excel treat as a number or a date.
+     *
+     * <p>Values arrive here as text because {@link com.opendbclient.bridge.result.ValueConverter}
+     * keeps decimals and temporal values textual for lossless transport. The column's JDBC type is
+     * the only signal that a string such as {@code 123.45} or {@code 2024-01-02} is a number or a
+     * date rather than a label, so that is what decides the cell type. Excel stores numbers as
+     * IEEE-754 doubles, so a decimal with more than about 15 significant digits may be displayed
+     * with less precision; the file is for viewing and summing, not for exact round-tripping.
+     *
+     * @return whether a typed cell was written; false leaves the value to the text path
+     */
+    private boolean writeTypedCell(String reference, String text, int index) throws IOException {
+        if (index >= columns.size()) {
+            return false;
+        }
+        ResultColumn column = columns.get(index);
+        int jdbcType = column.jdbcType();
+        if (isNumericType(jdbcType) && NUMERIC_LITERAL.matcher(text).matches()) {
+            sheetWriter.write("<c r=\"" + reference + "\"><v>" + text + "</v></c>");
+            return true;
+        }
+        Double serial = excelSerial(text, jdbcType);
+        if (serial == null) {
+            return false;
+        }
+        sheetWriter.write("<c r=\"" + reference + "\" s=\"" + dateStyle(jdbcType) + "\"><v>"
+                + formatSerial(serial) + "</v></c>");
+        return true;
+    }
+
+    private static Double excelSerial(String text, int jdbcType) {
+        String value = text.trim();
+        try {
+            return switch (jdbcType) {
+                case Types.DATE -> serial(LocalDate.parse(value));
+                case Types.TIME, Types.TIME_WITH_TIMEZONE -> fraction(LocalTime.parse(value));
+                case Types.TIMESTAMP, Types.TIMESTAMP_WITH_TIMEZONE -> {
+                    LocalDateTime dateTime = parseDateTime(value);
+                    yield dateTime == null ? null
+                            : serial(dateTime.toLocalDate()) + fraction(dateTime.toLocalTime());
+                }
+                default -> null;
+            };
+        } catch (DateTimeParseException failure) {
+            // Not in the format this driver uses; keep the original text rather than guessing.
+            return null;
+        }
+    }
+
+    private static LocalDateTime parseDateTime(String value) {
+        String normalized = value.replace(' ', 'T');
+        try {
+            return LocalDateTime.parse(normalized);
+        } catch (DateTimeParseException ignored) {
+            // Try an offset form such as 2024-01-02T03:04:05+08:00 next.
+        }
+        try {
+            return OffsetDateTime.parse(normalized).toLocalDateTime();
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
+    }
+
+    private static double serial(LocalDate date) {
+        return ChronoUnit.DAYS.between(EXCEL_EPOCH, date);
+    }
+
+    /** Time of day as a fraction of a day, the form Excel expects in a time/date serial. */
+    private static double fraction(LocalTime time) {
+        return time.toSecondOfDay() / 86_400.0 + time.getNano() / 86_400_000_000_000.0;
+    }
+
+    private static String formatSerial(double value) {
+        if (value == Math.rint(value) && Math.abs(value) < 1e15) {
+            return Long.toString((long) value);
+        }
+        // Plain notation avoids the E-notation Excel may treat differently depending on locale.
+        return java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
+    }
+
+    private static int dateStyle(int jdbcType) {
+        return switch (jdbcType) {
+            case Types.DATE -> 1;
+            case Types.TIMESTAMP, Types.TIMESTAMP_WITH_TIMEZONE -> 2;
+            case Types.TIME, Types.TIME_WITH_TIMEZONE -> 3;
+            default -> 0;
+        };
+    }
+
+    private static boolean isNumericType(int jdbcType) {
+        return switch (jdbcType) {
+            case Types.TINYINT, Types.SMALLINT, Types.INTEGER, Types.BIGINT,
+                 Types.DECIMAL, Types.NUMERIC, Types.FLOAT, Types.REAL, Types.DOUBLE -> true;
+            default -> false;
+        };
     }
 
     /**
@@ -236,6 +353,7 @@ public final class XlsxExport implements ExportTarget {
             writeEntry(zip, "_rels/.rels", packageRelationships());
             writeEntry(zip, "xl/workbook.xml", workbook(sheetFiles.size()));
             writeEntry(zip, "xl/_rels/workbook.xml.rels", workbookRelationships(sheetFiles.size()));
+            writeEntry(zip, "xl/styles.xml", stylesXml());
 
             for (int i = 0; i < sheetFiles.size(); i++) {
                 ZipEntry entry = new ZipEntry("xl/worksheets/sheet" + (i + 1) + ".xml");
@@ -263,6 +381,8 @@ public final class XlsxExport implements ExportTarget {
         xml.append("<Default Extension=\"xml\" ContentType=\"application/xml\"/>");
         xml.append("<Override PartName=\"/xl/workbook.xml\" ContentType=\"")
                 .append("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>");
+        xml.append("<Override PartName=\"/xl/styles.xml\" ContentType=\"")
+                .append("application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>");
         for (int i = 1; i <= sheetCount; i++) {
             xml.append("<Override PartName=\"/xl/worksheets/sheet").append(i).append(".xml\" ContentType=\"")
                     .append("application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>");
@@ -298,7 +418,32 @@ public final class XlsxExport implements ExportTarget {
             xml.append("<Relationship Id=\"rId").append(i).append("\" Type=\"").append(RELATIONSHIPS_NAMESPACE)
                     .append("/worksheet\" Target=\"worksheets/sheet").append(i).append(".xml\"/>");
         }
+        xml.append("<Relationship Id=\"rId").append(sheetCount + 1).append("\" Type=\"")
+                .append(RELATIONSHIPS_NAMESPACE).append("/styles\" Target=\"styles.xml\"/>");
         return xml.append("</Relationships>").toString();
+    }
+
+    /** Stylesheet holding the three number formats the typed date/time cells reference. */
+    private static String stylesXml() {
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                + "<styleSheet xmlns=\"" + WORKSHEET_NAMESPACE + "\">"
+                + "<numFmts count=\"3\">"
+                + "<numFmt numFmtId=\"164\" formatCode=\"yyyy-mm-dd\"/>"
+                + "<numFmt numFmtId=\"165\" formatCode=\"yyyy-mm-dd hh:mm:ss\"/>"
+                + "<numFmt numFmtId=\"166\" formatCode=\"hh:mm:ss\"/>"
+                + "</numFmts>"
+                + "<fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>"
+                + "<fills count=\"1\"><fill><patternFill patternType=\"none\"/></fill></fills>"
+                + "<borders count=\"1\"><border/></borders>"
+                + "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>"
+                + "<cellXfs count=\"4\">"
+                + "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"
+                + "<xf numFmtId=\"164\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>"
+                + "<xf numFmtId=\"165\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>"
+                + "<xf numFmtId=\"166\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>"
+                + "</cellXfs>"
+                + "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>"
+                + "</styleSheet>";
     }
 
     // ------------------------------------------------------------------

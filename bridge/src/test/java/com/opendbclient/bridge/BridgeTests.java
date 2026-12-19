@@ -1,6 +1,7 @@
 package com.opendbclient.bridge;
 
 import com.opendbclient.bridge.conn.ConnectionCloseAuthorizationTests;
+import com.opendbclient.bridge.conn.ConnectionDisconnectCleanupTests;
 import com.opendbclient.bridge.conn.ConnectionRegistryConcurrencyTests;
 import com.opendbclient.bridge.conn.ConnectionRegistryOwnershipTests;
 import com.opendbclient.bridge.conn.TransactionRegistryTests;
@@ -8,6 +9,7 @@ import com.opendbclient.bridge.export.CsvExportTests;
 import com.opendbclient.bridge.export.JsonExportTests;
 import com.opendbclient.bridge.export.SqlInsertExportTests;
 import com.opendbclient.bridge.export.XlsxExportTests;
+import com.opendbclient.bridge.handler.ExportPathTests;
 import com.opendbclient.bridge.health.MetadataMetricsTests;
 import com.opendbclient.bridge.json.JsonTests;
 import com.opendbclient.bridge.metadata.DdlBuilderTests;
@@ -20,6 +22,7 @@ import com.opendbclient.bridge.result.ValueConverterTests;
 import com.opendbclient.bridge.rpc.FrameReaderTests;
 import com.opendbclient.bridge.rpc.ProtocolTests;
 import com.opendbclient.bridge.rpc.QueryTenantIsolationTests;
+import com.opendbclient.bridge.rpc.RpcServerLifecycleTests;
 
 /** Entry point for `node scripts/build-bridge.mjs --test`. */
 public final class BridgeTests {
@@ -47,6 +50,8 @@ public final class BridgeTests {
         SqlInsertExportTests.register(runner);
         System.out.println("XLSX export");
         XlsxExportTests.register(runner);
+        System.out.println("Export target sandbox");
+        ExportPathTests.register(runner);
         System.out.println("Query registry");
         QueryRegistryTests.register(runner);
         System.out.println("Result values");
@@ -67,6 +72,10 @@ public final class BridgeTests {
         ConnectionRegistryConcurrencyTests.register(runner);
         System.out.println("Connection close authorisation");
         ConnectionCloseAuthorizationTests.register(runner);
+        System.out.println("Client disconnect cleanup");
+        ConnectionDisconnectCleanupTests.register(runner);
+        System.out.println("RPC server lifecycle");
+        RpcServerLifecycleTests.register(runner);
         System.out.println("Connection pool");
         ConnectionPoolTests.register(runner);
 

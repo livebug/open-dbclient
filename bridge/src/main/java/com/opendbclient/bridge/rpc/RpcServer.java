@@ -5,9 +5,11 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -85,6 +87,15 @@ public final class RpcServer implements EventSink {
     /** Requests dispatched over this connection, so closing it cancels only its own work. */
     private final Set<RequestContext> active = ConcurrentHashMap.newKeySet();
 
+    /**
+     * DB connections opened over this connection. They belong to the client that opened them and
+     * must be released when that client goes away, rather than lingering in a shared server.
+     */
+    private final Set<String> ownedConnections = ConcurrentHashMap.newKeySet();
+
+    /** Cleanup callbacks run once when this connection stops (see {@link #addCloseHook}). */
+    private final List<Runnable> closeHooks = new CopyOnWriteArrayList<>();
+
     private final ExecutorService workers;
     private final boolean ownsWorkers;
     private final AtomicBoolean stopping = new AtomicBoolean(false);
@@ -150,6 +161,35 @@ public final class RpcServer implements EventSink {
     /** Registers a handler, replacing any previous registration for the same method. */
     public void register(String method, Handler handler) {
         handlers.put(method, handler);
+    }
+
+    /** Remembers that this connection opened a DB connection. */
+    public void trackConnection(String connectionId) {
+        if (connectionId != null) {
+            ownedConnections.add(connectionId);
+        }
+    }
+
+    /** Stops tracking a DB connection this connection opened and already closed. */
+    public void untrackConnection(String connectionId) {
+        if (connectionId != null) {
+            ownedConnections.remove(connectionId);
+        }
+    }
+
+    /** Snapshot of the DB connections still opened over this connection. */
+    public Set<String> ownedConnections() {
+        return Set.copyOf(ownedConnections);
+    }
+
+    /**
+     * Registers cleanup run once when this connection stops (client disconnected, protocol failed,
+     * or the bridge is shutting down). Hooks are only run on the first stop.
+     */
+    public void addCloseHook(Runnable hook) {
+        if (hook != null) {
+            closeHooks.add(hook);
+        }
     }
 
     public int handlerCount() {
@@ -490,7 +530,19 @@ public final class RpcServer implements EventSink {
                 workers.shutdownNow();
             }
         }
+        runCloseHooks();
         unblockReader();
+    }
+
+    /** Runs the per-connection cleanup callbacks, isolating a failing hook from the others. */
+    private void runCloseHooks() {
+        for (Runnable hook : closeHooks) {
+            try {
+                hook.run();
+            } catch (RuntimeException failure) {
+                Log.warn("close hook failed: %s", failure.getMessage());
+            }
+        }
     }
 
     private static boolean tokenMatches(String expected, String actual) {

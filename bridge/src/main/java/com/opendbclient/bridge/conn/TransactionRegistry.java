@@ -4,7 +4,10 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
 import com.opendbclient.bridge.json.Json;
@@ -30,7 +33,21 @@ public final class TransactionRegistry {
     /** How long {@code begin} waits for a pooled connection. */
     private static final long BORROW_TIMEOUT_MILLIS = 30_000L;
 
+    /** How often the background sweeper looks for transactions that have passed their deadline. */
+    private static final long EXPIRY_SWEEP_MILLIS = 250L;
+
     private final Map<String, Transaction> transactions = new ConcurrentHashMap<>();
+
+    /**
+     * Sweeper for expired transactions. Started lazily when a transaction with a positive timeout
+     * begins, so runs that never use timeouts pay neither a thread nor a wakeup.
+     */
+    private final ScheduledExecutorService expirer = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "transaction-expiry");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final AtomicBoolean expirerStarted = new AtomicBoolean(false);
 
     /**
      * Guards the lifecycle transitions that mutate {@link #transactions}.
@@ -77,8 +94,11 @@ public final class TransactionRegistry {
                 throw failure;
             }
             Transaction transaction = new Transaction(
-                    connection, previousAutoCommit, System.nanoTime(), Math.max(0L, timeoutMillis));
+                    connection, pool, previousAutoCommit, System.nanoTime(), Math.max(0L, timeoutMillis));
             transactions.put(connectionId, transaction);
+            if (transaction.timeoutMillis > 0) {
+                ensureExpirerStarted();
+            }
             return statusPayload(connectionId, transaction);
         }
     }
@@ -191,6 +211,48 @@ public final class TransactionRegistry {
         Log.info("transaction on '%s' expired and was rolled back", connectionId);
     }
 
+    /**
+     * Expires transactions whose deadline has passed without waiting for the next client request.
+     *
+     * <p>Uses {@code tryLock} rather than blocking: a transaction with a statement still in flight
+     * must not be rolled back out from under that statement. The next sweep retries once the
+     * statement releases the per-transaction lock.
+     */
+    private void expireDue() {
+        for (Map.Entry<String, Transaction> entry : transactions.entrySet()) {
+            Transaction transaction = entry.getValue();
+            if (!transaction.expired()) {
+                continue;
+            }
+            if (!transaction.lock.tryLock()) {
+                continue; // a statement is running; retry on the next sweep
+            }
+            try {
+                synchronized (lifecycle) {
+                    if (!transactions.remove(entry.getKey(), transaction)) {
+                        continue;
+                    }
+                }
+                rollbackAndRelease(entry.getKey(), transaction.pool, transaction);
+                Log.info("transaction on '%s' expired and was rolled back", entry.getKey());
+            } finally {
+                transaction.lock.unlock();
+            }
+        }
+    }
+
+    private void ensureExpirerStarted() {
+        if (expirerStarted.compareAndSet(false, true)) {
+            expirer.scheduleWithFixedDelay(this::expireDue, EXPIRY_SWEEP_MILLIS, EXPIRY_SWEEP_MILLIS,
+                    TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /** Stops the background sweeper. Called when the owning registry shuts down. */
+    public void close() {
+        expirer.shutdownNow();
+    }
+
     /** Removes the active transaction, throwing when there is none. */
     private Transaction detach(String connectionId, String action) {
         synchronized (lifecycle) {
@@ -259,13 +321,16 @@ public final class TransactionRegistry {
     private static final class Transaction {
 
         final Connection connection;
+        final ConnectionPool pool;
         final boolean previousAutoCommit;
         final long startedNanos;
         final long timeoutMillis; // zero means no timeout
         final ReentrantLock lock = new ReentrantLock();
 
-        Transaction(Connection connection, boolean previousAutoCommit, long startedNanos, long timeoutMillis) {
+        Transaction(Connection connection, ConnectionPool pool, boolean previousAutoCommit, long startedNanos,
+                long timeoutMillis) {
             this.connection = connection;
+            this.pool = pool;
             this.previousAutoCommit = previousAutoCommit;
             this.startedNanos = startedNanos;
             this.timeoutMillis = timeoutMillis;

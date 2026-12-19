@@ -51,7 +51,8 @@ public final class ExportService {
                     requireTableName(tableName),
                     Json.intValue(options, "rowsPerStatement", DEFAULT_INSERT_ROWS_PER_STATEMENT),
                     Json.str(options, "statementTerminator", ";"),
-                    Json.str(options, "quote", ""));
+                    Json.str(options, "quote", ""),
+                    Json.bool(options, "backslashEscapes", false));
 
             case "xlsx" -> new XlsxExport(
                     target,

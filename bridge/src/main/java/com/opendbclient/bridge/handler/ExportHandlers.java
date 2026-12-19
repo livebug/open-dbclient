@@ -8,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -84,6 +85,9 @@ public final class ExportHandlers {
         if (quote != null) {
             options.put("quote", quote);
         }
+        if ("sql".equalsIgnoreCase(format)) {
+            applySqlDialectDefaults(services, params, ctx, options);
+        }
 
         if (queryId == null && sql == null) {
             throw RpcException.invalidParams("either 'queryId' or 'sql' must be supplied");
@@ -95,7 +99,7 @@ public final class ExportHandlers {
         // caller cannot use the failure to discover which ids exist.
         QueryResultStore storedResult = queryId == null ? null : services.queries().require(queryId, ctx.tenantId());
 
-        Path target = Path.of(filePath).toAbsolutePath().normalize();
+        Path target = resolveTarget(services.exportRoot(), filePath);
         Path parent = target.getParent();
         if (parent != null) {
             Files.createDirectories(parent);
@@ -276,6 +280,77 @@ public final class ExportHandlers {
                 Log.debug("Closing the export statement failed: %s", failure.getMessage());
             }
         }
+    }
+
+    /**
+     * Fills in SQL-literal dialect defaults the caller did not specify.
+     *
+     * <p>MySQL-family servers treat backslash as an escape character unless
+     * {@code NO_BACKSLASH_ESCAPES} is set, so an unescaped {@code C:\temp} changes the value when
+     * the script is loaded. The source connection's product name is the only dialect signal the
+     * bridge has; an explicit {@code backslashEscapes} option always wins.
+     */
+    private static void applySqlDialectDefaults(
+            BridgeServices services, Map<String, Object> params, RequestContext ctx,
+            Map<String, Object> options) {
+        if (options.containsKey("backslashEscapes")) {
+            return;
+        }
+        String connectionId = Json.str(params, "connectionId");
+        if (connectionId == null) {
+            return;
+        }
+        try {
+            String product = services.connections().capabilities(connectionId, ctx.tenantId())
+                    .databaseProductName();
+            if (product == null) {
+                return;
+            }
+            String normalized = product.toLowerCase(Locale.ROOT);
+            if (normalized.contains("mysql") || normalized.contains("mariadb") || normalized.contains("tidb")) {
+                options.put("backslashEscapes", Boolean.TRUE);
+            }
+        } catch (RuntimeException ignored) {
+            // The result may outlive its connection; without capabilities the portable default holds.
+        }
+    }
+
+    /**
+     * Resolves the export target and, when a root is configured (the {@code --export-root} flag),
+     * requires it to stay under that root.
+     *
+     * <p>The normalized absolute path check rejects {@code ..} traversal. A second check follows
+     * symlinks for the nearest existing ancestor (or the target itself), so a link inside the root
+     * cannot be used to write outside it either.
+     */
+    static Path resolveTarget(Path exportRoot, String filePath) {
+        Path target = Path.of(filePath).toAbsolutePath().normalize();
+        if (exportRoot == null) {
+            return target;
+        }
+        Path root = exportRoot.toAbsolutePath().normalize();
+        if (!target.startsWith(root)) {
+            throw outsideExportRoot();
+        }
+        try {
+            Path realRoot = root.toRealPath();
+            Path existing = target;
+            while (existing != null && !Files.exists(existing)) {
+                existing = existing.getParent();
+            }
+            if (existing == null || !existing.toRealPath().startsWith(realRoot)) {
+                throw outsideExportRoot();
+            }
+        } catch (IOException unresolvable) {
+            // The root or an ancestor vanished or cannot be resolved; the normalized prefix check is
+            // the strongest statement that can be made in that state.
+        }
+        return target;
+    }
+
+    private static RpcException outsideExportRoot() {
+        return new RpcException(Protocol.ERROR_FORBIDDEN,
+                "the export target is outside the configured export root");
     }
 
     private static void deleteQuietly(Path target) {

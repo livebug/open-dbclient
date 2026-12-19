@@ -1,5 +1,8 @@
 package com.opendbclient.bridge;
 
+import java.nio.file.Path;
+import java.util.Set;
+
 import com.opendbclient.bridge.conn.ConnectionRegistry;
 import com.opendbclient.bridge.conn.DriverLoader;
 import com.opendbclient.bridge.handler.ConnectionHandlers;
@@ -36,9 +39,22 @@ public final class BridgeServices implements AutoCloseable {
     private final MetadataMetrics metadata = new MetadataMetrics();
     private final HealthService health;
 
+    /** Optional sandbox for export targets; {@code null} keeps the historical unrestricted path. */
+    private final Path exportRoot;
+
     public BridgeServices(ServerMetrics metrics) {
+        this(metrics, null);
+    }
+
+    public BridgeServices(ServerMetrics metrics, Path exportRoot) {
         this.metrics = metrics;
+        this.exportRoot = exportRoot == null ? null : exportRoot.toAbsolutePath().normalize();
         this.health = new HealthService(connections, queries, metadata, metrics);
+    }
+
+    /** Root every export target must stay under, or {@code null} when exports are unrestricted. */
+    public Path exportRoot() {
+        return exportRoot;
     }
 
     /** Driver loading and the driver classpath. */
@@ -77,6 +93,30 @@ public final class BridgeServices implements AutoCloseable {
         ExportHandlers.register(server, this);
         HealthHandlers.register(server, this);
         metrics.setHandlerCount(server.handlerCount());
+        // A client going away must not leave its connections, transactions, query results or health
+        // subscription behind in a shared --listen server.
+        server.addCloseHook(() -> releaseAfterDisconnect(server));
+    }
+
+    /** Releases everything a dropped client owned on this connection. */
+    private void releaseAfterDisconnect(RpcServer server) {
+        health.unsubscribe(server);
+        Set<String> owned = server.ownedConnections();
+        for (String connectionId : owned) {
+            try {
+                queries.cancelForConnection(connectionId);
+                queries.releaseForConnection(connectionId);
+                connections.closeForSession(connectionId);
+            } catch (RuntimeException failure) {
+                Log.warn("Cleanup after a dropped client failed for '%s': %s",
+                        connectionId, failure.getMessage());
+            } finally {
+                server.untrackConnection(connectionId);
+            }
+        }
+        if (!owned.isEmpty()) {
+            Log.info("Released %d connection(s) after a client disconnected", owned.size());
+        }
     }
 
     /**

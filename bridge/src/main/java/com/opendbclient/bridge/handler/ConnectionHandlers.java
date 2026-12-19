@@ -36,7 +36,9 @@ public final class ConnectionHandlers {
     public static void register(RpcServer server, BridgeServices services) {
         server.register(Protocol.CONNECTION_OPEN, (params, ctx) -> {
             ConnectionProfileSpec spec = ConnectionProfileSpec.from(params);
-            return services.connections().open(spec, ctx.tenantId()).toPayload();
+            var result = services.connections().open(spec, ctx.tenantId());
+            ctx.trackConnection(spec.connectionId());
+            return result.toPayload();
         });
 
         server.register(Protocol.CONNECTION_TEST, (params, ctx) -> {
@@ -73,6 +75,7 @@ public final class ConnectionHandlers {
             List<String> cancelledQueries = services.queries().cancelForConnection(connectionId);
             List<String> releasedResults = services.queries().releaseForConnection(connectionId);
             boolean closed = alreadyGone ? false : services.connections().close(connectionId, ctx.tenantId());
+            ctx.untrackConnection(connectionId);
 
             Map<String, Object> payload = Json.obj("connectionId", connectionId, "closed", closed);
             if (!cancelledQueries.isEmpty()) {

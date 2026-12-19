@@ -104,7 +104,10 @@ public final class ValueConverter {
             return value;
         }
         if (value instanceof Long longValue) {
-            return Math.abs(longValue) <= 9_007_199_254_740_991L ? longValue : longValue.toString();
+            // Compare without Math.abs: abs(Long.MIN_VALUE) overflows and stays negative, which would
+            // let the most negative long through as a JSON number and lose precision in JavaScript.
+            boolean exact = longValue >= -9_007_199_254_740_991L && longValue <= 9_007_199_254_740_991L;
+            return exact ? longValue : longValue.toString();
         }
         if (value instanceof BigInteger bigInteger) {
             return bigInteger.abs().compareTo(MAX_EXACT_INTEGER) <= 0 ? bigInteger.longValue() : bigInteger.toString();

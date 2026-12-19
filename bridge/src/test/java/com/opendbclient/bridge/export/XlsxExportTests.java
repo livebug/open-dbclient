@@ -35,6 +35,14 @@ public final class XlsxExportTests {
         runner.test("a cell within the limit is untouched", XlsxExportTests::shortCellTextIsUntouched);
         runner.test("a sheet wider than 16,384 columns is refused", XlsxExportTests::tooManyColumnsAreRefused);
         runner.test("binary is written as Base64 text", XlsxExportTests::binaryIsBase64);
+        runner.test("a decimal string in a numeric column becomes a numeric cell",
+                XlsxExportTests::decimalStringBecomesNumber);
+        runner.test("a date string becomes a serial date cell with a date style",
+                XlsxExportTests::dateStringBecomesDateCell);
+        runner.test("a timestamp becomes a serial date-time cell",
+                XlsxExportTests::timestampStringBecomesDateTimeCell);
+        runner.test("unparseable text in a numeric column stays text",
+                XlsxExportTests::nonNumericTextStaysText);
     }
 
     // ------------------------------------------------------------------
@@ -88,6 +96,47 @@ public final class XlsxExportTests {
         }
     }
 
+    private static void decimalStringBecomesNumber() throws IOException {
+        String sheet = writeSingle(column(Types.DECIMAL), "123.45");
+        Assert.that(sheet.contains("<c r=\"A1\"><v>123.45</v></c>"),
+                "a decimal is a numeric cell, not inline text: " + sheet);
+        Assert.that(!sheet.contains("inlineStr"), "nothing forced the decimal into a text cell: " + sheet);
+    }
+
+    private static void dateStringBecomesDateCell() throws IOException {
+        String sheet = writeSingle(column(Types.DATE), "2024-01-02");
+        Assert.that(sheet.contains("<c r=\"A1\" s=\"1\"><v>45293</v></c>"),
+                "a DATE is an Excel serial with the date style: " + sheet);
+    }
+
+    private static void timestampStringBecomesDateTimeCell() throws IOException {
+        String sheet = writeSingle(column(Types.TIMESTAMP), "2024-01-02 12:00:00");
+        Assert.that(sheet.contains("<c r=\"A1\" s=\"2\"><v>45293.5</v></c>"),
+                "a TIMESTAMP is a serial with the date-time style: " + sheet);
+    }
+
+    private static void nonNumericTextStaysText() throws IOException {
+        String sheet = writeSingle(column(Types.DECIMAL), "n/a");
+        Assert.that(sheet.contains("t=\"inlineStr\""), "text that is not numeric stays text: " + sheet);
+    }
+
+    private static String writeSingle(ResultColumn column, Object value) throws IOException {
+        Path file = Files.createTempFile("xlsx-typed-test-", ".xlsx");
+        try {
+            try (XlsxExport exporter = new XlsxExport(file, 1_048_576, false, false)) {
+                exporter.begin(List.of(column));
+                exporter.row(new ArrayList<>(List.of(value)));
+                exporter.end();
+            }
+            String sheet = readZipEntry(file, "xl/worksheets/sheet1.xml");
+            String styles = readZipEntry(file, "xl/styles.xml");
+            Assert.that(styles.contains("numFmtId=\"164\""), "the date style is declared: " + styles);
+            return sheet;
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
     // ------------------------------------------------------------------
     // helpers
     // ------------------------------------------------------------------
@@ -103,7 +152,11 @@ public final class XlsxExportTests {
     }
 
     private static ResultColumn column() {
+        return column(Types.VARCHAR);
+    }
+
+    private static ResultColumn column(int jdbcType) {
         return new ResultColumn(
-                "c1", "c1", null, null, null, null, "VARCHAR", Types.VARCHAR, 0, 0, true, "varchar");
+                "c1", "c1", null, null, null, null, "type", jdbcType, 0, 0, true, "type");
     }
 }

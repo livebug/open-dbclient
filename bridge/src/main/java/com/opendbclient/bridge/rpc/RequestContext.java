@@ -28,12 +28,23 @@ public final class RequestContext {
     private final String tenantId;
     private final String sessionId;
     private final EventSink events;
+    /** The serving connection, when the request came over one; tests may construct a bare context. */
+    private final RpcServer server;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private final AtomicBoolean shutdownRequested = new AtomicBoolean(false);
 
     RequestContext(String requestId, EventSink events, String tenantId, String sessionId) {
         this.requestId = requestId;
         this.events = events;
+        this.server = events instanceof RpcServer rpc ? rpc : null;
+        this.tenantId = tenantId;
+        this.sessionId = sessionId;
+    }
+
+    RequestContext(String requestId, RpcServer server, String tenantId, String sessionId) {
+        this.requestId = requestId;
+        this.events = server;
+        this.server = server;
         this.tenantId = tenantId;
         this.sessionId = sessionId;
     }
@@ -52,6 +63,23 @@ public final class RequestContext {
 
     public EventSink events() {
         return events;
+    }
+
+    /**
+     * Records that this connection opened a DB connection, so it can be closed when the client
+     * disconnects instead of leaking until the process exits.
+     */
+    public void trackConnection(String connectionId) {
+        if (server != null) {
+            server.trackConnection(connectionId);
+        }
+    }
+
+    /** Forgets a DB connection this connection had opened (it was closed explicitly). */
+    public void untrackConnection(String connectionId) {
+        if (server != null) {
+            server.untrackConnection(connectionId);
+        }
     }
 
     public boolean isCancelled() {

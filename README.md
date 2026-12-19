@@ -643,6 +643,8 @@ java -jar bridge.jar --listen 7878 --token "$(cat ~/.opendbclient-token)"
 - `--stdio` —— 默认。一条 stdin/stdout 连接,由启动方独占
 - `--listen <端口>`(别名 `-p` / `--port`)—— 监听 TCP,接受任意多个客户端
 - `--token <密钥>` —— 共享密钥。设置后**每个请求帧都必须带 `token`**,否则返回 `UNAUTHORIZED`
+- `--export-root <目录>` —— 可选。设置后 `query.export` 的目标必须落在该目录内(含符号链接校验),
+  越界返回 `FORBIDDEN`;不设置时保持原有的无限制行为
 
 协议是**每行一个 JSON**(NDJSON),三种帧:
 
@@ -677,6 +679,15 @@ java -jar bridge.jar --listen 7878 --token "$(cat ~/.opendbclient-token)"
 事务激活期间,该连接的 `query.execute` 自动路由到被钉住的那条物理连接;关闭连接会先回滚未提交的事务。
 驱动不支持事务(`DatabaseMetaData.supportsTransactions` 返回 false)时直接报错,不会悄悄降级成
 "每条语句自动提交"。VS Code 扩展界面暂未使用这组 API,它面向的是自研客户端。
+事务设置了 `timeoutSeconds` 后,桥会在后台定时检查并主动回滚已超时的空闲事务(无需等到下一次请求);
+有语句正在该连接上执行时,回滚会等语句结束,不会从语句下面抽走连接。
+
+### 断开清理
+
+`--listen` 模式下,某个客户端断开(EOF 或 socket 关闭)时,桥会清理该连接自己打开的 DB 连接:
+先取消这些连接上仍在运行的查询并释放缓存结果,再回滚事务并关闭连接;该连接的健康订阅同时移除。
+清理按“哪条 TCP 连接打开了哪些 `connectionId`”归属,不依赖 `tenantId`,所以两个客户端共用同一个
+`tenantId` 也不会互相清掉对方的连接。
 
 ---
 

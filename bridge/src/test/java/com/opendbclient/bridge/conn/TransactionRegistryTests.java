@@ -32,6 +32,8 @@ public final class TransactionRegistryTests {
         runner.test("rollback restores autoCommit and releases", TransactionRegistryTests::rollbackRestores);
         runner.test("a statement runs on the pinned connection", TransactionRegistryTests::statementUsesPinnedConnection);
         runner.test("an expired transaction is rolled back", TransactionRegistryTests::expiredRolledBack);
+        runner.test("the background sweeper rolls back an expired idle transaction",
+                TransactionRegistryTests::expiredRolledBackInBackground);
         runner.test("commit with no transaction is rejected", TransactionRegistryTests::commitWithoutTransaction);
         runner.test("status reports an idle connection as inactive", TransactionRegistryTests::idleIsInactive);
         runner.test("closing rolls back an active transaction", TransactionRegistryTests::closeRollsBack);
@@ -134,6 +136,30 @@ public final class TransactionRegistryTests {
         Assert.equal(1, pinned.rollbacks, "the expired transaction was rolled back");
         Assert.equal(true, pinned.autoCommit, "autoCommit was restored");
         Assert.equal(Boolean.FALSE, registry.status("c").get("active"), "the transaction is over");
+    }
+
+    private static void expiredRolledBackInBackground() throws Exception {
+        List<FakeConnection> created = new ArrayList<>();
+        TransactionRegistry registry = new TransactionRegistry();
+        try {
+            ConnectionPool pool = pool(created);
+            registry.begin("c", pool, true, 50L); // 50 ms timeout
+            FakeConnection pinned = created.get(0);
+
+            // No statement, commit or status read drives this: the sweeper alone must end it.
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (Boolean.TRUE.equals(registry.status("c").get("active"))
+                    && System.nanoTime() < deadline) {
+                Thread.sleep(25);
+            }
+
+            Assert.equal(Boolean.FALSE, registry.status("c").get("active"),
+                    "the sweeper ended the transaction without a request");
+            Assert.equal(1, pinned.rollbacks, "the sweeper rolled it back");
+            Assert.equal(true, pinned.autoCommit, "autoCommit was restored");
+        } finally {
+            registry.close();
+        }
     }
 
     private static void commitWithoutTransaction() throws Exception {

@@ -1,7 +1,7 @@
 /**
  * Tests for SQL parameter substitution.
  *
- * Run with: node --test src/sql/variables.test.ts
+ * Run with: node --test src/features/variables/variables.test.ts
  */
 
 import test from 'node:test';

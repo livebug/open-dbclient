@@ -1,7 +1,7 @@
 /**
  * Tests for remapping remembered identity columns onto a result's column order.
  *
- * Run with: node --test src/sql/identity.test.ts
+ * Run with: node --test src/features/result-writeback/identity.test.ts
  */
 
 import test from 'node:test';

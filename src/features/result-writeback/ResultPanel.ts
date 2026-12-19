@@ -445,6 +445,7 @@ export class ResultPanel implements vscode.Disposable {
         })),
       ),
       quote: this.quoteFor(),
+      backslashEscapes: this.backslashEscapesFor(),
     });
 
     if (!outcome.ok) {
@@ -688,6 +689,22 @@ export class ResultPanel implements vscode.Disposable {
     return connectionId
       ? this.options.connections.capabilities(connectionId)?.identifierQuoteString
       : undefined;
+  }
+
+  /**
+   * Whether the connected database treats backslash as an escape character in string literals.
+   * MySQL/MariaDB (and TiDB) do by default; PostgreSQL standard strings do not.
+   */
+  private backslashEscapesFor(): boolean {
+    const connectionId = this.findConnectionId();
+    const product = connectionId
+      ? this.options.connections.capabilities(connectionId)?.databaseProductName
+      : undefined;
+    if (!product) {
+      return false;
+    }
+    const normalized = product.toLowerCase();
+    return normalized.includes('mysql') || normalized.includes('mariadb') || normalized.includes('tidb');
   }
 
   /**

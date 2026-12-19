@@ -67,6 +67,11 @@ export interface BuildRequest {
   readonly changes?: readonly CellChange[];
   /** The driver's identifier quote character; absent means the database cannot quote at all. */
   readonly quote?: string;
+  /**
+   * Whether the database treats backslash as an escape character inside string literals
+   * (MySQL/MariaDB by default). Mirrors the bridge's `backslashEscapes` export option.
+   */
+  readonly backslashEscapes?: boolean;
 }
 
 export type BuildOutcome =
@@ -145,7 +150,7 @@ export function unusableReason(value: SqlValue): string | undefined {
  * purpose and quoting it would change its type; and a boolean is spelled out, because PostgreSQL
  * rejects `1`/`0` for a boolean column.
  */
-export function literal(value: SqlValue, jdbcTypeName: string): string {
+export function literal(value: SqlValue, jdbcTypeName: string, backslashEscapes = false): string {
   if (value === null) {
     return 'NULL';
   }
@@ -157,17 +162,21 @@ export function literal(value: SqlValue, jdbcTypeName: string): string {
   }
   if (typeof value !== 'string') {
     // A SQL array: vendor-specific syntax, so it travels as text - the same choice the exporter makes.
-    return quote(javaListText(value));
+    return quote(javaListText(value), backslashEscapes);
   }
   if (NUMERIC_TYPES.has(jdbcTypeName.toUpperCase()) && NUMERIC_LITERAL.test(value)) {
     return value;
   }
-  return quote(value);
+  return quote(value, backslashEscapes);
 }
 
-/** Doubles embedded single quotes, which every SQL dialect understands. */
-function quote(text: string): string {
-  return `'${text.replace(/'/g, "''")}'`;
+/**
+ * Doubles embedded single quotes, which every SQL dialect understands; also doubles backslashes
+ * when the target treats them as escapes (MySQL/MariaDB by default).
+ */
+function quote(text: string, backslashEscapes = false): string {
+  const escaped = backslashEscapes ? text.replace(/\\/g, '\\\\') : text;
+  return `'${escaped.replace(/'/g, "''")}'`;
 }
 
 /**
@@ -217,7 +226,7 @@ export function sourceTableOf(
 
 /** Builds the statements for the request, or explains why it cannot. */
 export function buildStatements(request: BuildRequest): BuildOutcome {
-  const { columns, rows, table, quote } = request;
+  const { columns, rows, table, quote, backslashEscapes = false } = request;
   if (columns.length === 0) {
     return { ok: false, message: t('This result has no columns to write.') };
   }
@@ -243,7 +252,7 @@ export function buildStatements(request: BuildRequest): BuildOutcome {
   const body: string[] = [];
   let skipped = 0;
   for (const [index, row] of rows.entries()) {
-    const predicate = rowPredicate(row, identity, columns, quote);
+    const predicate = rowPredicate(row, identity, columns, quote, backslashEscapes);
     if (predicate === undefined) {
       skipped++;
       continue;
@@ -290,13 +299,13 @@ function header(request: BuildRequest, tableName: string, statements: number): s
 
 /** One `INSERT` for every selected row, batched the way the exporter batches them. */
 function buildInsert(request: BuildRequest, tableName: string, warnings: string[]): string {
-  const { columns, rows, quote } = request;
+  const { columns, rows, quote, backslashEscapes = false } = request;
   const columnList = columns.map((column) => quoteIdentifier(column.name, quote)).join(', ');
   const tuples = rows.map((row) => {
     const values = columns.map((column, index) => {
       const value = row[index] ?? null;
       noteUnusable(value, index, columns, warnings);
-      return literal(value, column.jdbcTypeName);
+      return literal(value, column.jdbcTypeName, backslashEscapes);
     });
     return `  (${values.join(', ')})`;
   });
@@ -326,7 +335,7 @@ function buildUpdateRow(
   predicate: string,
   warnings: string[],
 ): string {
-  const { columns, changes, quote } = request;
+  const { columns, changes, quote, backslashEscapes = false } = request;
   const edits = (changes ?? []).filter((change) => change.row === rowIndex);
   const edited = new Map(edits.map((change) => [change.column, change]));
 
@@ -342,7 +351,7 @@ function buildUpdateRow(
     if (!change) {
       noteUnusable(value, index, columns, warnings);
     }
-    return `${quoteIdentifier(column.name, quote)} = ${literal(value, column.jdbcTypeName)}`;
+    return `${quoteIdentifier(column.name, quote)} = ${literal(value, column.jdbcTypeName, backslashEscapes)}`;
   });
 
   return `-- row ${rowIndex + 1}\nUPDATE ${tableName} SET ${assignments.join(', ')} WHERE ${predicate};`;
@@ -354,6 +363,7 @@ function rowPredicate(
   identity: readonly number[],
   columns: readonly StatementColumn[],
   quote?: string,
+  backslashEscapes = false,
 ): string | undefined {
   const parts: string[] = [];
   for (const index of identity) {
@@ -366,7 +376,9 @@ function rowPredicate(
       return undefined;
     }
     const name = quoteIdentifier(column.name, quote);
-    parts.push(value === null ? `${name} IS NULL` : `${name} = ${literal(value, column.jdbcTypeName)}`);
+    parts.push(value === null
+      ? `${name} IS NULL`
+      : `${name} = ${literal(value, column.jdbcTypeName, backslashEscapes)}`);
   }
   return parts.join(' AND ');
 }

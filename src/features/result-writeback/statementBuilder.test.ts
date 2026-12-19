@@ -1,7 +1,7 @@
 /**
  * Tests for the statements the result grid generates.
  *
- * Run with: node --test src/sql/statementBuilder.test.ts
+ * Run with: node --test src/features/result-writeback/statementBuilder.test.ts
  *
  * The literal cases are deliberately the same ones `SqlInsertExportTests` pins on the Java side: the
  * grid and the exporter write the same kinds of value and must not disagree about any of them.
@@ -67,6 +67,46 @@ test('a numeric column holding text that is not numeric is quoted rather than gu
 
 test('an array travels as quoted text, because array syntax is vendor-specific', () => {
   assert.equal(literal([1, 2], 'ARRAY'), "'[1, 2]'");
+});
+
+test('a backslash is doubled only when the target treats it as an escape', () => {
+  assert.equal(literal('C:\\temp\\new', 'VARCHAR'), "'C:\\temp\\new'");
+  assert.equal(literal('C:\\temp\\new', 'VARCHAR', true), "'C:\\\\temp\\\\new'");
+  assert.equal(literal("C:\\it's", 'VARCHAR', true), "'C:\\\\it''s'");
+});
+
+test('backslashEscapes reaches INSERT and UPDATE literals', () => {
+  const columns: readonly StatementColumn[] = [
+    { name: 'id', jdbcTypeName: 'INTEGER', tableName: 't' },
+    { name: 'path', jdbcTypeName: 'VARCHAR', tableName: 't' },
+  ];
+  const insert = buildStatements({
+    kind: 'insert',
+    table: { name: 't' },
+    columns,
+    rows: [[1, 'C:\\temp']],
+    quote: '"',
+    backslashEscapes: true,
+  });
+  assert.equal(insert.ok, true);
+  if (insert.ok) {
+    assert.ok(insert.sql.includes("'C:\\\\temp'"), insert.sql);
+  }
+
+  const update = buildStatements({
+    kind: 'update',
+    table: { name: 't' },
+    columns,
+    rows: [[1, 'C:\\temp']],
+    identity: [0],
+    quote: '"',
+    backslashEscapes: true,
+  });
+  assert.equal(update.ok, true);
+  if (update.ok) {
+    assert.ok(update.sql.includes("\"path\" = 'C:\\\\temp'"), update.sql);
+    assert.ok(update.sql.includes("\"id\" = 1"), update.sql);
+  }
 });
 
 // ---------------------------------------------------------------------------

@@ -1,11 +1,10 @@
 import type { ColumnInfo, TableInfo } from '../../bridge/protocol';
 import type { MetadataService } from '../../service/MetadataService';
 import type { ConnectionService } from '../../service/ConnectionService';
-import { isFresh } from '../../sql/cacheAge';
-import { prefetchScopes } from './prefetchPlan';
-import { parseQualifiedName, scopeOfTable, type QualifiedTableName } from './qualifiedName';
-import { t } from '../../util/i18n';
-import { log } from '../../util/logger';
+import { isFresh } from '../../sql/cacheAge.ts';
+import { prefetchScopes } from './prefetchPlan.ts';
+import { parseQualifiedName, scopeOfTable, type QualifiedTableName } from './qualifiedName.ts';
+import { t } from '../../util/i18n.ts';
 
 /** The parts of a table listing that qualifier grouping needs. */
 type ColumnSourceTable = Pick<TableInfo, 'name' | 'schema' | 'catalog'>;
@@ -55,11 +54,21 @@ interface CacheEntry<T> {
  * run without a VS Code host. The extension passes a reader for the setting, so a change applies to the
  * next read instead of needing a restart.
  */
+export interface MetadataCacheLogger {
+  debug(message: string, ...args: unknown[]): void;
+  warn(message: string, ...args: unknown[]): void;
+}
+
 export interface MetadataCacheOptions {
   /** Milliseconds a listing stays valid; 0 or less keeps it until the connection closes or a refresh. */
   readonly ttlMs?: () => number;
   /** Injectable clock, for tests. */
   readonly now?: () => number;
+  /**
+   * Logging sink. Injected rather than imported from the VS Code-backed logger so this module can be
+   * exercised by plain Node unit tests; production passes the real logger.
+   */
+  readonly logger?: MetadataCacheLogger;
 }
 
 /**
@@ -137,16 +146,22 @@ export class MetadataCache {
 
   private readonly tableLoads = new Map<string, Promise<void>>();
   private readonly columnLoads = new Map<string, Promise<readonly CachedColumn[]>>();
+  private readonly metadata: MetadataService;
+  private readonly connections: ConnectionService;
   private readonly ttlMs: () => number;
   private readonly now: () => number;
+  private readonly log: MetadataCacheLogger;
 
   constructor(
-    private readonly metadata: MetadataService,
-    private readonly connections: ConnectionService,
+    metadata: MetadataService,
+    connections: ConnectionService,
     options: MetadataCacheOptions = {},
   ) {
+    this.metadata = metadata;
+    this.connections = connections;
     this.ttlMs = options.ttlMs ?? (() => 0);
     this.now = options.now ?? (() => Date.now());
+    this.log = options.logger ?? { debug: () => undefined, warn: () => undefined };
   }
 
   /** True while an entry read at {@code loadedAt} is still within the configured lifetime. */
@@ -328,7 +343,7 @@ export class MetadataCache {
     };
     // Said before the work rather than after it: these two reads happen while the user is looking at a
     // freshly connected tree, and if they are slow this line is what makes the cause visible.
-    log.debug(
+    this.log.debug(
       t(
         'Prefetching the table list of {0} for completion',
         this.connections.displayNameOf(connectionId) ?? connectionId,
@@ -399,7 +414,7 @@ export class MetadataCache {
       }
 
       if (truncated) {
-        log.warn(
+        this.log.warn(
           t(
             'Completion prefetch stopped early ({0} table(s), {1} ms); only part of the database is suggested',
             allTables.length,
@@ -423,7 +438,7 @@ export class MetadataCache {
         // timestamp is separate from the entry's `loadedAt` on purpose: the entry's lifetime can be
         // "never", and then freshness alone would never retry.
         this.failedTables.set(connectionId, this.now());
-        log.warn(
+        this.log.warn(
           t(
             'Completion prefetch for {0} is incomplete after {1} ms: {2} table(s) read, {3} read(s) failed; retrying in about {4} s',
             this.connections.displayNameOf(connectionId) ?? connectionId,
@@ -435,7 +450,7 @@ export class MetadataCache {
         );
       }
 
-      log.debug(
+      this.log.debug(
         t(
           'Completion cache: {0} table(s) for {1} in {2} ms',
           allTables.length,
@@ -454,7 +469,7 @@ export class MetadataCache {
       this.failedTables.set(connectionId, this.now());
       // Visible at the default level: "completion only shows keywords" is otherwise indistinguishable
       // from "there is nothing to complete", and this line is where the reason can be read.
-      log.warn(
+      this.log.warn(
         t(
           'Completion has no table list for {0} after {1} ms: {2}',
           this.connections.displayNameOf(connectionId) ?? connectionId,
@@ -479,7 +494,7 @@ export class MetadataCache {
         connectionName: this.connections.displayNameOf(connectionId),
         url: this.connections.urlOf(connectionId),
       });
-      log.debug(
+      this.log.debug(
         t('Loaded {0} column(s) of {1} in {2} ms', columns.length, name.table, Date.now() - startedAt),
       );
       return columns.map((column) => ({
@@ -491,7 +506,7 @@ export class MetadataCache {
     } catch (error) {
       // Undefined rather than an empty list: a failed read is not a table without columns, and the
       // caller must not remember it as one. This line says what the reason was when it is retried.
-      log.debug(
+      this.log.debug(
         t("Could not load columns of '{0}' after {1} ms: {2}", name.table, Date.now() - startedAt, String(error)),
       );
       return undefined;

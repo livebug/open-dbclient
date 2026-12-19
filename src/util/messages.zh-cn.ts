@@ -627,4 +627,12 @@ export const ZH_CN: Record<string, string> = {
   'The SQL analyzer answered: version {0}, protocol {1}, dialects {2}.':
     'SQL 分析器有响应:版本 {0},协议 {1},方言 {2}。',
   'The SQL analyzer did not answer: {0}': 'SQL 分析器无响应:{0}',
+
+  // ---- Maven Central driver downloads (src/driver/DriverManager.ts) ----
+  'Maven Central did not provide a SHA-1 checksum for {0}':
+    'Maven Central 未提供 {0} 的 SHA-1 校验值',
+  'Maven Central returned an invalid SHA-1 checksum for {0}':
+    'Maven Central 返回的 {0} SHA-1 校验值无效',
+  'The downloaded file did not match its Maven Central SHA-1 checksum':
+    '下载的文件与 Maven Central 的 SHA-1 校验值不一致',
 };

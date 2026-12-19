@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, join, resolve } from 'node:path';
@@ -9,6 +10,7 @@ import type { DriverFailure, DriverInfo, DriverRegistrationResult } from '../bri
 import type { JdbcBridge } from '../bridge/JdbcBridge';
 import { t } from '../util/i18n';
 import { describeError, log } from '../util/logger';
+import { parseMavenSha1 } from './checksum';
 
 /** Where Maven Central lives. Drivers are fetched from here on request. */
 const MAVEN_CENTRAL = 'https://repo1.maven.org/maven2';
@@ -396,10 +398,13 @@ export class DriverManager implements vscode.Disposable {
  * - **The file appears atomically.** Written to `${target}.download` and renamed: a half-written jar in the
  *   driver folder is worse than no jar, because it is scanned and reported as a corrupt driver on every
  *   start. The temporary name does not end in `.jar`, so a crash between the two steps leaves it ignored.
+ * - **The bytes match Maven Central's published checksum.** The `.sha1` sidecar is fetched first and
+ *   is required; a download without a verifiable digest is discarded rather than installed.
  *
  * @returns the number of bytes written
  */
 async function downloadJar(url: string, target: string): Promise<number> {
+  const expectedSha1 = await fetchChecksum(url);
   const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
   if (!response.ok) {
     throw new Error(
@@ -423,6 +428,7 @@ async function downloadJar(url: string, target: string): Promise<number> {
   try {
     const file = await open(temporary, 'w');
     let bytes = 0;
+    const sha1 = createHash('sha1');
     try {
       const reader = body.getReader();
       for (;;) {
@@ -440,10 +446,15 @@ async function downloadJar(url: string, target: string): Promise<number> {
             ),
           );
         }
+        sha1.update(value);
         await file.write(value);
       }
     } finally {
       await file.close();
+    }
+    const actualSha1 = sha1.digest('hex');
+    if (actualSha1 !== expectedSha1) {
+      throw new Error(t('The downloaded file did not match its Maven Central SHA-1 checksum'));
     }
     await rename(temporary, target);
     return bytes;
@@ -453,6 +464,30 @@ async function downloadJar(url: string, target: string): Promise<number> {
     await rm(temporary, { force: true }).catch(() => undefined);
     throw error;
   }
+}
+
+/**
+ * Fetches and parses the `.sha1` sidecar that Maven Central publishes next to every artifact.
+ *
+ * The sidecar is required, not best-effort: installing an artifact whose digest could not be
+ * verified would quietly restore the very risk this check exists to remove.
+ */
+async function fetchChecksum(url: string): Promise<string> {
+  const response = await fetch(`${url}.sha1`, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+  if (!response.ok) {
+    throw new Error(t('Maven Central did not provide a SHA-1 checksum for {0}', url));
+  }
+  const finalUrl = new URL(response.url);
+  if (finalUrl.hostname !== MAVEN_HOST) {
+    throw new Error(
+      t('The download was redirected away from Maven Central (to {0})', finalUrl.hostname),
+    );
+  }
+  const expected = parseMavenSha1(await response.text());
+  if (!expected) {
+    throw new Error(t('Maven Central returned an invalid SHA-1 checksum for {0}', url));
+  }
+  return expected;
 }
 
 /** Expands a leading `~` so settings can use the shorthand users expect. */

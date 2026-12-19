@@ -92,7 +92,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const historyTree = new HistoryTreeProvider(history);
   const binding = new SqlEditorBinding(store);
   const health = new HealthMonitor(bridge, virtualDocuments, connections);
-  const metadataCache = new MetadataCache(metadata, connections, { ttlMs: cacheTtlMs });
+  const metadataCache = new MetadataCache(metadata, connections, { ttlMs: cacheTtlMs, logger: log });
   const completion = new SqlCompletionProvider(metadataCache, binding, connections);
   const codeLens = new SqlCodeLensProvider();
   const variables = new VariableService(context);

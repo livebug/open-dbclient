@@ -112,6 +112,20 @@ function handle(frame) {
       respond(id, {});
       return;
 
+    case 'analyzer.lineage':
+      respond(id, {
+        nodes: [{ id: 'public.orders', kind: 'physical' }],
+        edges: [
+          {
+            from: 'public.orders.amount',
+            to: 'public.summary.total',
+            type: 'direct',
+            confirmed: true,
+          },
+        ],
+      });
+      return;
+
     case 'system.shutdown':
       if (mode === 'ignore-shutdown') {
         return;

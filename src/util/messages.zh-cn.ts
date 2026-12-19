@@ -628,6 +628,21 @@ export const ZH_CN: Record<string, string> = {
     'SQL 分析器有响应:版本 {0},协议 {1},方言 {2}。',
   'The SQL analyzer did not answer: {0}': 'SQL 分析器无响应:{0}',
 
+  // ---- SQL lineage report (src/features/lineage) ----
+  'SQL Lineage': 'SQL 血缘',
+  'Table graph': '表级血缘',
+  'Column lineage': '列级血缘',
+  '{0} table(s), {1} column edge(s)': '{0} 张表，{1} 条列级血缘',
+  From: '来源',
+  To: '目标',
+  Transform: '转换',
+  Condition: '条件',
+  'No lineage is available for this script.': '这个脚本没有可用的血缘信息。',
+  'Showing the first {0} of {1} column edges.': '仅显示前 {0} 条列级血缘，共 {1} 条。',
+  'Could not read SQL lineage: {0}': '读取 SQL 血缘失败：{0}',
+  'No SQL dialect could be determined for this file. Add a connection or a -- @dialect directive.':
+    '无法确定这个文件的 SQL 方言。请绑定连接或添加 -- @dialect 指令。',
+
   // ---- Maven Central driver downloads (src/driver/DriverManager.ts) ----
   'Maven Central did not provide a SHA-1 checksum for {0}':
     'Maven Central 未提供 {0} 的 SHA-1 校验值',

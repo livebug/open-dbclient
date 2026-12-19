@@ -310,6 +310,12 @@
         "title": "%cmd.analyzerPing%",
         "category": "DB Client",
         "icon": "$(pulse)"
+      },
+      {
+        "command": "open-dbclient.showLineage",
+        "title": "%cmd.showLineage%",
+        "category": "DB Client",
+        "icon": "$(type-hierarchy)"
       }
     ],
     "keybindings": [

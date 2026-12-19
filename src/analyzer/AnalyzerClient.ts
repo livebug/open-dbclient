@@ -7,6 +7,7 @@ import {
   type AnalyzerInfo,
   type CatalogTable,
   type InitializeResult,
+  type Lineage,
   type PongResult,
   type SplitStatement,
   type ValidateResult,
@@ -189,6 +190,24 @@ export class AnalyzerClient implements AnalyzerDisposable {
       Methods.validate,
       { text, dialect },
       { timeoutMs: options?.timeoutMs ?? 2_000, signal: options?.signal },
+    );
+  }
+
+  /** Table and column lineage for one script, using the catalog already pushed for the connection. */
+  async lineage(
+    text: string,
+    dialect: string,
+    options?: AnalyzerRequestOptions & { readonly connectionId?: string; readonly scriptName?: string },
+  ): Promise<Lineage> {
+    return this.request<Lineage>(
+      Methods.lineage,
+      {
+        text,
+        dialect,
+        connectionId: options?.connectionId ?? '',
+        ...(options?.scriptName ? { scriptName: options.scriptName } : {}),
+      },
+      { timeoutMs: options?.timeoutMs ?? DEFAULT_TIMEOUT_MS, signal: options?.signal },
     );
   }
 

@@ -164,6 +164,21 @@ test('validate answers both ways', async () => {
   }
 });
 
+test('lineage returns the graph the server sent', async () => {
+  const { client, analyzer } = clientFor('normal');
+  try {
+    const lineage = await client.lineage('INSERT INTO summary SELECT amount FROM orders', 'pgsql', {
+      connectionId: 'c1',
+      scriptName: 'itest.sql',
+    });
+    assert.equal(lineage.nodes[0]?.id, 'public.orders');
+    assert.equal(lineage.edges[0]?.from, 'public.orders.amount');
+  } finally {
+    client.dispose();
+    await analyzer.stop();
+  }
+});
+
 test('catalog.upsert accepts table metadata for the connection', async () => {
   const { client, analyzer } = clientFor('normal');
   try {

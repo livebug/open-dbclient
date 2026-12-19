@@ -126,6 +126,40 @@ function handle(frame) {
       });
       return;
 
+    case 'analyzer.repoScan':
+      respond(id, {
+        files: [
+          {
+            script: 'etl.sql',
+            path: '/repo/etl.sql',
+            success: true,
+            skipped: 0,
+            edgeCount: 1,
+            outputs: ['public.summary'],
+            inputs: ['public.orders'],
+          },
+        ],
+        durationMillis: 1,
+        successCount: 1,
+        errorCount: 0,
+      });
+      return;
+
+    case 'analyzer.query':
+      respond(id, {
+        kind: params.kind ?? 'upstream',
+        nodes: ['public.orders'],
+        edges: [
+          {
+            from: 'public.orders.amount',
+            to: 'public.summary.total',
+            type: 'direct',
+            confirmed: true,
+          },
+        ],
+      });
+      return;
+
     case 'system.shutdown':
       if (mode === 'ignore-shutdown') {
         return;

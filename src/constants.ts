@@ -70,6 +70,8 @@ export const Commands = {
   // offline analysis (the `sql-analyzer --mode serve` sidecar)
   analyzerPing: `${EXTENSION_ID}.analyzerPing`,
   showLineage: `${EXTENSION_ID}.showLineage`,
+  scanRepository: `${EXTENSION_ID}.scanRepository`,
+  queryLineage: `${EXTENSION_ID}.queryLineage`,
 } as const;
 
 export type CommandId = (typeof Commands)[keyof typeof Commands];

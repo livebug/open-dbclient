@@ -81,13 +81,13 @@
       "name": "analyzer.repoScan",
       "direction": "client->server",
       "params": ["root", "dialect"],
-      "result": ["files", "durationMillis"]
+      "result": ["files", "durationMillis", "successCount", "errorCount"]
     },
     {
       "name": "analyzer.query",
       "direction": "client->server",
-      "params": ["kind", "target", "direction"],
-      "result": ["nodes", "edges"]
+      "params": ["kind", "target", "depth"],
+      "result": ["kind", "nodes", "edges"]
     },
     {
       "name": "analyzer.format",

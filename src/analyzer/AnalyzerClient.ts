@@ -9,6 +9,8 @@ import {
   type InitializeResult,
   type Lineage,
   type PongResult,
+  type RepoQueryResult,
+  type RepoScanResult,
   type SplitStatement,
   type ValidateResult,
 } from './protocol.ts';
@@ -206,6 +208,32 @@ export class AnalyzerClient implements AnalyzerDisposable {
         dialect,
         connectionId: options?.connectionId ?? '',
         ...(options?.scriptName ? { scriptName: options.scriptName } : {}),
+      },
+      { timeoutMs: options?.timeoutMs ?? DEFAULT_TIMEOUT_MS, signal: options?.signal },
+    );
+  }
+
+  /** Scans a directory of SQL files and builds the repository lineage index in the analyzer. */
+  async repoScan(root: string, dialect: string, options?: AnalyzerRequestOptions): Promise<RepoScanResult> {
+    return this.request<RepoScanResult>(
+      Methods.repoScan,
+      { root, dialect },
+      { timeoutMs: options?.timeoutMs ?? 5 * DEFAULT_TIMEOUT_MS, signal: options?.signal },
+    );
+  }
+
+  /** Queries the index built by the last {@link repoScan}. */
+  async queryLineage(
+    kind: string,
+    target: string,
+    options?: AnalyzerRequestOptions & { readonly depth?: number },
+  ): Promise<RepoQueryResult> {
+    return this.request<RepoQueryResult>(
+      Methods.query,
+      {
+        kind,
+        target,
+        ...(options?.depth !== undefined ? { depth: options.depth } : {}),
       },
       { timeoutMs: options?.timeoutMs ?? DEFAULT_TIMEOUT_MS, signal: options?.signal },
     );

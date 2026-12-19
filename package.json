@@ -316,6 +316,18 @@
         "title": "%cmd.showLineage%",
         "category": "DB Client",
         "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "open-dbclient.scanRepository",
+        "title": "%cmd.scanRepository%",
+        "category": "DB Client",
+        "icon": "$(search)"
+      },
+      {
+        "command": "open-dbclient.queryLineage",
+        "title": "%cmd.queryLineage%",
+        "category": "DB Client",
+        "icon": "$(list-tree)"
       }
     ],
     "keybindings": [

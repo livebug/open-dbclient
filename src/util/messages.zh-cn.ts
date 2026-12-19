@@ -643,6 +643,38 @@ export const ZH_CN: Record<string, string> = {
   'No SQL dialect could be determined for this file. Add a connection or a -- @dialect directive.':
     '无法确定这个文件的 SQL 方言。请绑定连接或添加 -- @dialect 指令。',
 
+  // ---- repository scan and impact queries (src/features/lineage) ----
+  'SQL Repository Scan': 'SQL 仓库扫描',
+  '{0} file(s), {1} succeeded, {2} failed, {3} ms': '{0} 个文件，成功 {1} 个，失败 {2} 个，用时 {3} ms',
+  Files: '文件',
+  Script: '脚本',
+  Status: '状态',
+  Edges: '血缘边',
+  Errors: '错误',
+  'SQL Impact Analysis': 'SQL 影响面分析',
+  'Kind: {0} · Target: {1}': '类型：{0} · 目标：{1}',
+  Nodes: '节点',
+  'Lineage edges': '血缘边',
+  'No matching nodes.': '没有匹配的节点。',
+  'Choose the SQL dialect to scan with': '选择扫描所用的 SQL 方言',
+  'Open a folder to scan.': '请先打开一个文件夹再扫描。',
+  'Choose a folder to scan': '选择要扫描的文件夹',
+  'Scanning SQL repository...': '正在扫描 SQL 仓库...',
+  'Could not scan the SQL repository: {0}': '扫描 SQL 仓库失败：{0}',
+  'Choose the lineage query': '选择血缘查询类型',
+  'SQL lineage target': 'SQL 血缘目标',
+  'Table or column name (schema.table[.column])': '表名或列名（schema.table[.column]）',
+  'A target is required.': '必须填写目标。',
+  'Maximum depth': '最大深度',
+  'Enter a positive whole number.': '请输入正整数。',
+  'Could not analyze SQL impact: {0}': '分析 SQL 影响面失败：{0}',
+  Upstream: '上游',
+  Downstream: '下游',
+  Trace: '追溯',
+  Impact: '影响面',
+  Search: '搜索',
+  Orphans: '孤儿节点',
+
   // ---- Maven Central driver downloads (src/driver/DriverManager.ts) ----
   'Maven Central did not provide a SHA-1 checksum for {0}':
     'Maven Central 未提供 {0} 的 SHA-1 校验值',

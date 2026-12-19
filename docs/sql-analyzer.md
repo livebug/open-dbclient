@@ -180,18 +180,18 @@ flowchart LR
 错误码沿用桥风格：`PARSE_ERROR` `UNKNOWN_DIALECT` `PROTOCOL_MISMATCH` `TOO_LARGE` `TIMEOUT`
 `UNKNOWN_METHOD` `BAD_REQUEST`（后两个：未知方法 / 缺参数或 JSON 坏帧）。
 
-### 5.1 当前实现状态（2026-12-13）
+### 5.1 当前实现状态（2026-12-19）
 
 | 方法 | Go 服务端（`sql-analyzer` v0.4.x） | 扩展侧 |
 |---|---|---|
 | `ping` / `info` / `shutdown` / `initialize` | ✅ 已实现并端到端验证 | ✅ |
-| `catalog.upsert` / `clear` | ✅ 按连接隔离 | ✅ |
-| `analyze` | ✅ 诊断 / requires / 基础 scopes（12 条语义抽检 9/10） | ✅ 诊断已接 Problems |
+| `catalog.upsert` / `clear` | ✅ 按连接隔离 | ✅ 两段式元数据已接入 |
+| `analyze` | ✅ 诊断 / requires / 基础 scopes（12 条语义抽检 9/10） | ✅ 诊断已接 Problems + 两段式 catalog |
 | `validate` | ✅ 只查语法 | ✅ 写回复制前校验 |
 | `split` | ✅ 与 TS 扫描器 29/29 语句一致 | ✅ 对拍脚本在 `scripts/compare-split.mjs`(未切主路径) |
-| `lineage` | ✅ 节点/边 | ⏳ 未接血缘面板 |
+| `lineage` | ✅ 节点/边 | ✅ `Show SQL Lineage` 报告 |
 | `format` | ❌ 未实现，调用返回 `UNKNOWN_METHOD` | ⏳ 客户端方法已存在，暂勿调用 |
-| `repoScan` / `query` | ❌ 未实现 | ⏳ |
+| `repoScan` / `query` | ✅ | ✅ `Scan SQL Repository` / `Analyze SQL Impact` |
 
 > 契约检查只保证"名字一致"，不保证服务端有实现；上表是实现状态的唯一出处。
 

@@ -1,5 +1,10 @@
 import { t } from '../../util/i18n.ts';
-import type { Lineage, LineageEdge } from '../../analyzer/protocol.ts';
+import type {
+  Lineage,
+  LineageEdge,
+  RepoQueryResult,
+  RepoScanResult,
+} from '../../analyzer/protocol.ts';
 
 /** How many column edges the report renders before summarizing the rest. */
 const MAX_EDGE_ROWS = 500;
@@ -97,5 +102,65 @@ export function renderLineageReport(lineage: Lineage): string {
     }
   }
 
+  return lines.join('\n');
+}
+
+/** Renders the per-file result of a repository scan, including parse failures. */
+export function renderRepoScanReport(result: RepoScanResult): string {
+  const lines: string[] = [];
+  lines.push(`# ${t('SQL Repository Scan')}`, '');
+  lines.push(
+    t(
+      '{0} file(s), {1} succeeded, {2} failed, {3} ms',
+      result.files.length,
+      result.successCount,
+      result.errorCount,
+      result.durationMillis,
+    ),
+    '',
+  );
+  lines.push(`## ${t('Files')}`, '');
+  lines.push(`| ${t('Script')} | ${t('Status')} | ${t('Edges')} | ${t('Errors')} |`);
+  lines.push('| --- | --- | --- | --- |');
+  for (const file of result.files) {
+    lines.push(
+      `| ${escapeCell(file.script)} | ${file.success ? t('ok') : t('failed')} | ${file.edgeCount} ` +
+        `| ${escapeCell((file.errors ?? []).join('; '))} |`,
+    );
+  }
+  return lines.join('\n');
+}
+
+/** Renders an upstream/downstream/impact/search answer over the repository index. */
+export function renderQueryReport(kind: string, target: string, result: RepoQueryResult): string {
+  const lines: string[] = [];
+  lines.push(`# ${t('SQL Impact Analysis')}`, '');
+  lines.push(t('Kind: {0} · Target: {1}', kind, target || '-'), '');
+  lines.push(`## ${t('Nodes')}`, '');
+  if (result.nodes.length === 0) {
+    lines.push(t('No matching nodes.'), '');
+  } else {
+    for (const node of result.nodes) {
+      lines.push(`- ${escapeCell(node)}`);
+    }
+    lines.push('');
+  }
+
+  const edges = result.edges as readonly DetailedEdge[];
+  if (edges.length > 0) {
+    lines.push(`## ${t('Lineage edges')}`, '');
+    lines.push(`| ${t('From')} | ${t('To')} | ${t('Type')} | ${t('Transform')} | ${t('Condition')} |`);
+    lines.push('| --- | --- | --- | --- | --- |');
+    const shown = edges.slice(0, MAX_EDGE_ROWS);
+    for (const edge of shown) {
+      lines.push(
+        `| ${escapeCell(edge.from)} | ${escapeCell(edge.to)} | ${escapeCell(edge.type)} ` +
+          `| ${escapeCell(edge.transform)} | ${escapeCell(edge.condition)} |`,
+      );
+    }
+    if (edges.length > shown.length) {
+      lines.push('', t('Showing the first {0} of {1} column edges.', shown.length, edges.length));
+    }
+  }
   return lines.join('\n');
 }

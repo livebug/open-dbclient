@@ -726,6 +726,8 @@ java -jar bridge.jar --listen 7878 --token "$(cat ~/.opendbclient-token)"
 | **其它** | |
 | Show JDBC Health | 打开健康报告 |
 | Show SQL Lineage | 显示当前 SQL 文件的表级/列级血缘（依赖 SQL 分析器） |
+| Scan SQL Repository | 扫描工作区 SQL 文件并建立跨脚本血缘索引 |
+| Analyze SQL Impact | 查询上游/下游/影响面/搜索/孤儿节点（需先扫描仓库） |
 | Restart JDBC Bridge | 重启 Java 桥 |
 | Filter Tables and Views / Clear Table Filter | 按名称筛选或清除筛选 |
 | Refresh Metadata Cache / Refresh / Refresh All | 刷新缓存与树 |

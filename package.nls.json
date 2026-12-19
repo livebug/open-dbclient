@@ -101,5 +101,7 @@
   "config.analyzerEnabled.description": "Run the bundled sql-analyzer sidecar for offline syntax diagnostics and the check a write-back statement passes before it is copied. Off by default: the sidecar binary is optional, and everything keeps working without it.",
   "config.analyzerPath.description": "Path to the sql-analyzer binary. Leave empty to use the bundled one (resources/bin/<platform>-<arch>/sql-analyzer).",
   "cmd.analyzerPing": "Check the SQL Analyzer",
-  "cmd.showLineage": "Show SQL Lineage"
+  "cmd.showLineage": "Show SQL Lineage",
+  "cmd.scanRepository": "Scan SQL Repository",
+  "cmd.queryLineage": "Analyze SQL Impact"
 }

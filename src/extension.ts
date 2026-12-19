@@ -32,6 +32,7 @@ import { AnalyzerDiagnostics } from './analyzer/diagnosticsController';
 import { catalogTableOf, missingRequiredTables, qualifiedRequiredTable, requiredTableKey } from './analyzer/catalog';
 import { dialectForScript } from './analyzer/dialect';
 import { showSqlLineage } from './features/lineage/lineageCommand';
+import { querySqlImpact, scanSqlRepository } from './features/lineage/repoLineageCommand';
 import { WRITEBACK_TIMEOUT_MS, type WritebackGate } from './sql/validateWriteback';
 import { registerConnectionCommands, setDriverContext } from './commands/connectionCommands';
 import { registerQueryCommands } from './commands/queryCommands';
@@ -298,6 +299,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand(Commands.analyzerPing, () => pingAnalyzer()),
     vscode.commands.registerCommand(Commands.showLineage, () =>
       showSqlLineage({
+        getRuntime: () => analyzerForShutdown,
+        binding,
+        connections,
+        virtualDocuments,
+      }),
+    ),
+    vscode.commands.registerCommand(Commands.scanRepository, () =>
+      scanSqlRepository({
+        getRuntime: () => analyzerForShutdown,
+        binding,
+        connections,
+        virtualDocuments,
+      }),
+    ),
+    vscode.commands.registerCommand(Commands.queryLineage, () =>
+      querySqlImpact({
         getRuntime: () => analyzerForShutdown,
         binding,
         connections,

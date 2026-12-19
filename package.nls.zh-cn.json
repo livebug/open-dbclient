@@ -101,5 +101,7 @@
   "config.analyzerEnabled.description": "启用随扩展分发的 sql-analyzer 常驻进程:离线语法诊断,以及写回 SQL 复制前的校验。默认关闭——该二进制是可选件,没有它其余功能照常工作。",
   "config.analyzerPath.description": "sql-analyzer 二进制的路径。留空则使用内置副本(resources/bin/<平台>-<架构>/sql-analyzer)。",
   "cmd.analyzerPing": "检查 SQL 分析器",
-  "cmd.showLineage": "显示 SQL 血缘"
+  "cmd.showLineage": "显示 SQL 血缘",
+  "cmd.scanRepository": "扫描 SQL 仓库",
+  "cmd.queryLineage": "分析 SQL 影响面"
 }

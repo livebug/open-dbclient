@@ -193,6 +193,33 @@ export interface Lineage {
   readonly edges: readonly LineageEdge[];
 }
 
+/** One script in a repository scan. */
+export interface RepoScanFile {
+  readonly script: string;
+  readonly path: string;
+  readonly success: boolean;
+  readonly errors?: readonly string[];
+  readonly skipped: number;
+  readonly edgeCount: number;
+  readonly outputs?: readonly string[];
+  readonly inputs?: readonly string[];
+}
+
+/** Result of `analyzer.repoScan`. */
+export interface RepoScanResult {
+  readonly files: readonly RepoScanFile[];
+  readonly durationMillis: number;
+  readonly successCount: number;
+  readonly errorCount: number;
+}
+
+/** Result of `analyzer.query`: table/column ids or file names, plus any column edges. */
+export interface RepoQueryResult {
+  readonly kind: string;
+  readonly nodes: readonly string[];
+  readonly edges: readonly LineageEdge[];
+}
+
 /** Result of `analyzer.analyze`. */
 export interface AnalyzeResult {
   readonly textHash: string;

@@ -73,7 +73,10 @@ test('ping and info answer with the payload the server sent', async () => {
 test('an unknown method comes back as UNKNOWN_METHOD', async () => {
   const { client, analyzer } = clientFor('normal');
   try {
-    await assert.rejects(client.request(Methods.query, {}), isAnalyzerError(ErrorCodes.unknownMethod));
+    await assert.rejects(
+      client.request('analyzer.noSuchMethod', {}),
+      isAnalyzerError(ErrorCodes.unknownMethod),
+    );
   } finally {
     client.dispose();
     await analyzer.stop();
@@ -173,6 +176,23 @@ test('lineage returns the graph the server sent', async () => {
     });
     assert.equal(lineage.nodes[0]?.id, 'public.orders');
     assert.equal(lineage.edges[0]?.from, 'public.orders.amount');
+  } finally {
+    client.dispose();
+    await analyzer.stop();
+  }
+});
+
+test('repoScan and query answer with the repository shapes', async () => {
+  const { client, analyzer } = clientFor('normal');
+  try {
+    const scan = await client.repoScan('/repo', 'pgsql');
+    assert.equal(scan.files[0]?.script, 'etl.sql');
+    assert.equal(scan.successCount, 1);
+
+    const result = await client.queryLineage('impact', 'public.orders', { depth: 2 });
+    assert.equal(result.kind, 'impact');
+    assert.equal(result.nodes[0], 'public.orders');
+    assert.equal(result.edges[0]?.to, 'public.summary.total');
   } finally {
     client.dispose();
     await analyzer.stop();

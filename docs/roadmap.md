@@ -12,7 +12,7 @@
 | Java 桥 | 151 项测试通过，B-2/B-3/B-4/B-5 与 I-1/I-2/I-3/I-7 已修 |
 | 扩展 | 诊断/写回校验已接 analyzer；补全仍用本地 `sqlContext`，未消费 Go scopes |
 | 分析器 | `serve` 已实现诊断/split/scopes/lineage/repoScan/query；`format` 缺失 |
-| issue | open-dbclient #6/#7/#15；antlr4-sql-go #17/#20/#22/#23/#28/#29/#30/#32/#40 |
+| issue | open-dbclient #6/#7/#15；antlr4-sql-go #17/#20/#22/#23/#28/#29/#30/#32 |
 
 ## 阶段路线
 
@@ -81,4 +81,4 @@ flowchart LR
 | [#29](https://github.com/livebug/antlr4-sql-go/issues/29) | 决策：GROUPING SETS/ROLLUP/CUBE AST | 待拍板 |
 | [#30](https://github.com/livebug/antlr4-sql-go/issues/30) | 决策：DB2 for i 支持范围 | 待拍板 |
 | [#32](https://github.com/livebug/antlr4-sql-go/issues/32) | DB2 LUW 残余缺口跟踪 | 跟踪中（括号谓词、Astnode LIKE escape、上游 WIP 等） |
-| [#40](https://github.com/livebug/antlr4-sql-go/issues/40) | lineage 仓库级报告/Mermaid 裸表名 | 修复中（v0.13.2 对齐） |
+| [#40](https://github.com/livebug/antlr4-sql-go/issues/40) | lineage 仓库级报告/Mermaid 裸表名 | ✅ 已修（v0.13.2；conformance/cli/lsp 已对齐） |

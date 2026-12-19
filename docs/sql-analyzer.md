@@ -178,6 +178,8 @@ flowchart LR
 | 事件 | S→C | `ready` `log` `progress` `diagnostics` |
 
 错误码沿用桥风格：`PARSE_ERROR` `UNKNOWN_DIALECT` `PROTOCOL_MISMATCH` `TOO_LARGE` `TIMEOUT`
+
+> `analyzer.analyze` 不返回 lineage 内部的 `ScriptAnalysis.Tables`：`scopes`（按语句的 relations/kind/别名/complete + 列类型/注释/PK）、`requires` 与 `analyzer.lineage` 已覆盖客户端需要。如将来需要列级 `Confirmed`，扩展 `ScopeColumn`，不重复下发 `tables`（见 [#17](https://github.com/livebug/antlr4-sql-go/issues/17)）。
 `UNKNOWN_METHOD` `BAD_REQUEST`（后两个：未知方法 / 缺参数或 JSON 坏帧）。
 
 ### 5.1 当前实现状态（2026-12-19）

@@ -14,7 +14,8 @@
     "Field names are part of the contract because the payloads are greenfield: unlike the bridge,",
     "there is no existing TypeScript interface to anchor them to.",
     "analyzer.split returns statements as [{ range }], where range is { start: { line, character }, end: { line, character } }.",
-    "Every position is a 0-based UTF-16 code-unit offset into the text the client sent, exactly like LSP: a surrogate pair counts as two, and a CRLF newline leaves '\\r' out of 'character'."
+    "Every position is a 0-based UTF-16 code-unit offset into the text the client sent, exactly like LSP: a surrogate pair counts as two, and a CRLF newline leaves '\\r' out of 'character'.",
+    "analyzer.analyze intentionally does not expose lineage's internal ScriptAnalysis.Tables: scopes (per-statement relations with kind/aliasOf/complete and columns with type/comment/primaryKey), requires, and analyzer.lineage (nodes/edges) cover client needs. If a future consumer needs per-column Confirmed, extend ScopeColumn instead of duplicating Tables."
   ],
   "methods": [
     {

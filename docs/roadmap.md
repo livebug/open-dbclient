@@ -31,7 +31,8 @@ flowchart LR
 
 ### P1 分析器闭环（下一步）
 
-- **Go 侧**：实现 `analyzer.format`（#21）；拍板补全上下文协议（#22，推荐方案 A：`analyze` 增补 clause/标识符区间，保持热路径无 IPC）。
+- **Go 侧**：`analyzer.format` 已实现（#21 关闭，`unisql-render` v0.3.0）；拍板补全上下文协议（#22，推荐方案 A：`analyze` 增补 clause/标识符区间，保持热路径无 IPC）。
+- **契约基线**：AST 规范已定为 [027-UniSqlAST标准规范](https://github.com/livebug/antlr4-sql-go/blob/master/docs/design/027-UniSqlAST标准规范.md)（v1.0）——插件侧只需按 027 的规范形态与兼容形态读取 Astdict，不按方言分支；三方言 JOIN 已统一（Hive 8a6e4bc），剩余差异（LIMIT/DISTINCT/位置基准/PgSQL 丢失）由 antlr4 #24–#27 跟踪。
 - **插件侧**（#1）：补全消费 Go scopes（保留本地兜底）；血缘面板；`repoScan`/`query` 影响面 UI；format provider 已接入。
 - **已完成**：两段式元数据——`analyze` 带 `connectionId`，按 `requires` 经 MetadataCache 取列后 `catalog.upsert` 再重分析；analyzer 重启/连接变化会清空已推送集合并调用 `catalog.clear`。
 - **已完成**：`Show SQL Lineage` 命令——调用 `analyzer.lineage`，生成表级 Mermaid + 列级明细的 Markdown 报告并打开预览。

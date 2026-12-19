@@ -1,0 +1,70 @@
+# 路线图（2026-12-19）
+
+> 定位：**VS Code + Git 里的 JDBC 通用 ETL IDE**。当前先把“连接/执行 + SQL 分析”插件底座做稳，再验证 ETL 场景。
+> 分工：插件负责展示、连接、执行、测试运行、补全渲染；`antlr4-sql-go` 负责 SQL 语义；Java 桥负责 JDBC。
+> 关联：[待办与问题清单](pending-issues.md)、[分析器接入设计](sql-analyzer.md)。
+
+## 当前基线
+
+| 项 | 状态 |
+|---|---|
+| 版本 | `0.8.0`（未上 VS Code Marketplace） |
+| Java 桥 | 151 项测试通过，B-2/B-3/B-4/B-5 与 I-1/I-2/I-3/I-7 已修 |
+| 扩展 | 诊断/写回校验已接 analyzer；补全仍用本地 `sqlContext`，未消费 Go scopes |
+| 分析器 | `serve` 已实现诊断/split/scopes/lineage/repoScan/query；`format` 缺失 |
+| issue | open-dbclient #1/#6/#7/#15；antlr4-sql-go #21/#22 |
+
+## 阶段路线
+
+```mermaid
+flowchart LR
+    P0["P0 基础稳固<br/>桥健壮性 / 导出正确性<br/>✅ 2026-12-19"] --> P1["P1 分析器闭环<br/>format · 补全 scopes · 血缘/影响面 UI<br/>依赖 #21 / #22"]
+    P1 --> P2["P2 ETL IDE 楔子<br/>项目模型 · DAG · 增量 · 断言 · CLI<br/>待 #15 定方向"]
+    P2 --> P3["P3 交付与生态<br/>CI 矩阵 #7 · UI 自动化 #6 · 发布方式"]
+```
+
+### P0 基础稳固（已完成）
+
+- 断线清理（B-2）、健康订阅回收（B-5）、事务超时后台回滚（B-4）。
+- 导出沙箱 `--export-root`（B-3）、XLSX 数值/日期类型（I-1）、INSERT 流式写出（I-2）、反斜杠方言开关（I-3）、`Long.MIN_VALUE` 修正（I-7）。
+- issue 状态：**#2 #3 #4 #5 #8 #9 #10 #11 #12 #13 #14 已修复并关闭**。
+
+### P1 分析器闭环（下一步）
+
+- **Go 侧**：实现 `analyzer.format`（#21）；拍板补全上下文协议（#22，推荐方案 A：`analyze` 增补 clause/标识符区间，保持热路径无 IPC）。
+- **插件侧**（#1）：补全消费 Go scopes（保留本地兜底）；血缘面板；`repoScan`/`query` 影响面 UI；format provider（等 #21）。
+- **验收**：analyzer 缺失/崩溃/版本不符时 `npm test` + `npm run smoke` 全绿；补全热路径无 IPC；执行不被 analyzer 阻塞。
+
+### P2 ETL IDE 楔子（方向待 #15）
+
+- 方向选择（#15）：**A 异构 JDBC 跨库 ETL**（推荐）、B 仓内 SQL 转换（dbt/SQLMesh 已成熟）、C 通用编排（不建议自研调度）。
+- MVP（选 A 时）：`cli run` 解析 SQL 文件依赖、顺序执行、增量水位、断言、`--changed` 只跑 git 变更；VS Code 只做 DAG/依赖/运行视图。
+- 不重造：Git UI、调度器、SQL 解析器（分别交给 VS Code、cron/CI、Go analyzer）。
+
+### P3 交付与生态
+
+- 跨平台集成测试矩阵（#7）：macOS/Linux 的 VSCodium 集成测试；Linux 需配套显示环境。
+- UI 自动化（#6）：导出对话框、连接表单、取消/断开、桥崩溃恢复。
+- 发布：是否上 VS Code Marketplace 与 #15 一并决定。
+
+## issue 处置
+
+| issue | 标题 | 状态 |
+|---|---|---|
+| [#1](https://github.com/livebug/open-dbclient/issues/1) | analyzer 接入：format provider 与 repoScan/query UI | 开放；依赖 #21/#22 |
+| [#2](https://github.com/livebug/open-dbclient/issues/2) | listen 断线清理 | ✅ 已修 |
+| [#3](https://github.com/livebug/open-dbclient/issues/3) | 导出路径无沙箱 | ✅ 已修 |
+| [#4](https://github.com/livebug/open-dbclient/issues/4) | 事务超时后台触发 | ✅ 已修 |
+| [#5](https://github.com/livebug/open-dbclient/issues/5) | 健康订阅断线不回收 | ✅ 已修 |
+| [#6](https://github.com/livebug/open-dbclient/issues/6) | 手工用例自动化 | 开放；自动化框架待拍板 |
+| [#7](https://github.com/livebug/open-dbclient/issues/7) | 集成测试补 macOS/Linux | 开放；可独立推进 |
+| [#8](https://github.com/livebug/open-dbclient/issues/8) | XLSX 数值/日期成文本 | ✅ 已修 |
+| [#9](https://github.com/livebug/open-dbclient/issues/9) | INSERT 导出整批内存 | ✅ 已修 |
+| [#10](https://github.com/livebug/open-dbclient/issues/10) | MySQL 反斜杠改写 | ✅ 已修（桥 + 扩展写回） |
+| [#11](https://github.com/livebug/open-dbclient/issues/11) | Maven 下载缺校验和 | ✅ 已修 |
+| [#12](https://github.com/livebug/open-dbclient/issues/12) | 补全缓存失败语义缺单测 | ✅ 已修 |
+| [#13](https://github.com/livebug/open-dbclient/issues/13) | 文档遗留旧路径 | ✅ 已修 |
+| [#14](https://github.com/livebug/open-dbclient/issues/14) | `Long.MIN_VALUE` 分支 | ✅ 已修 |
+| [#15](https://github.com/livebug/open-dbclient/issues/15) | 决策：ETL IDE 的切入场景与发布方式 | 待拍板 |
+| [#21](https://github.com/livebug/antlr4-sql-go/issues/21) | 实现 analyzer.format | 待做 |
+| [#22](https://github.com/livebug/antlr4-sql-go/issues/22) | 决策：补全上下文协议 | 待拍板 |

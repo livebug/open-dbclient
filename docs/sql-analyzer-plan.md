@@ -147,7 +147,7 @@ P0/P1 **不碰**这个仓，避免一开场就跨仓改版本。
 | `src/analyzer/CatalogSync.ts` | 新 | `requires` → `MetadataCache` → `upsert` → 重发 | P1 |
 | `src/commands/analyzerCommands.ts` | 新 | 4 条命令 + 状态栏 | P0/P2 |
 | `src/sql/validateWriteback.ts` | 新 | 写回 SQL 复制前校验 | **P0** |
-| `src/sql/completionProvider.ts` | 改 | 读 `scopes`，缺省回退 `sqlContext` | P1 |
+| `src/features/completion/completionProvider.ts` | 改 | 读 `scopes`，缺省回退 `sqlContext` | P1 |
 | `src/util/sqlStatementParser.ts` | 改 | 影子对拍 → 切主路径 | P1 |
 | `src/extension.ts` | 改 | 装配与释放 | P0 |
 | `package.json` | 改 | 6 个配置项 + 命令 + `when` 条件 | P0 |

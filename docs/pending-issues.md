@@ -2,6 +2,11 @@
 
 > 汇总日期：2026-12-13 ｜ 基线：`main` @ `c8dea3f`
 > 用途：把今天收尾后仍然开放的工作与已知问题列成可直接开 GitHub issue 的清单。
+>
+> **补充（2026-12-19）**：Java 桥侧的 B-2、B-3、B-4、B-5 与 I-1、I-2、I-3、I-7 已修复；
+> 验证基线 `node scripts/build-bridge.mjs --test` = **151 passed**（原 137）。I-3 的扩展侧
+> `statementBuilder`（结果写回语句生成）不在本次桥改动内，仍需按同一方言开关处理。下面表格保留
+> 原始记录，已完成项不再作为待办。
 
 ## 一、今日已完成（不再开 issue）
 
@@ -39,7 +44,7 @@
 | I-3 | P2 | 反斜杠转义 | `sql/statementBuilder`、`SqlInsertExport` | MySQL 默认 `\` 转义下 `C:\temp` 被改写；需方言开关或 hex 字面量 |
 | I-4 | P2 | Maven 下载校验和 | `driver/DriverManager.ts` | 已有时限/大小/域校验，缺 `.sha1` 校验；补摘要验证 |
 | I-5 | P3 | 补全缓存缺专项单测 | `features/completion/metadataCache.ts` | 失败/退避/分片重试只有类型与集成覆盖，补 node:test |
-| I-6 | P3 | 文档遗留旧路径 | 注释/审计文档 | 迁移后 `src/sql/variables.test.ts` 等旧路径引用；批量校正 |
+| I-6 | P3 | 文档遗留旧路径 | 注释/审计文档 | 迁移后 `src/features/variables/variables.test.ts` 等旧路径引用；批量校正 |
 | I-7 | P3 | `Long.MIN_VALUE` 精度分支 | `result/ValueConverter.java` | `Math.abs` 溢出分支，虽值可精确表示但属代码异味 |
 
 ## 四、建议开 issue 的标题速查

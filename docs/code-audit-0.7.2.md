@@ -116,7 +116,7 @@ this.columns.forEach((column, index) => {                           // primaryKe
 UPDATE users SET ... WHERE name = 'Alice';   -- 若 name 不唯一，一次改多行
 ```
 
-`rowPredicate` 只校验"值是否可信"，不校验"列名是否仍是主键"（[statementBuilder.ts:352](../src/sql/statementBuilder.ts#L352)），所以不会拦下。DELETE 同理。缓存是 `static` 且从不清空，连接关闭、档案 URL 变化也不失效。
+`rowPredicate` 只校验"值是否可信"，不校验"列名是否仍是主键"（[statementBuilder.ts:352](../src/features/result-writeback/statementBuilder.ts#L352)），所以不会拦下。DELETE 同理。缓存是 `static` 且从不清空，连接关闭、档案 URL 变化也不失效。
 
 - **修复**：缓存列**名字**（或名字+类型），每次 `setResult` 后按名字重新映射成当前列下标；映射不到就当作"没有主键"重新询问；连接断开/关闭面板时清空。
 
@@ -152,7 +152,7 @@ const sql = `SELECT * FROM ${parts.map((p) => quoteIdentifier(quote, p)).join('.
 
 树在 MySQL（库=catalog）和 SQL Server（database）上会显示 catalog 层（[catalogLevel.ts:59](../src/tree/catalogLevel.ts#L59)），节点也带着 catalog，但预览、`Export Table`、`${qualified}`/`${quotedQualified}` 都只拼 `schema.table`。用户在非默认库的节点上右键 → 实际执行 `SELECT * FROM dbo.users`，命中的是连接 URL 当前库里的同名表：**网格显示、导出文件、生成的 INSERT、DDL 全是另一张表的**。
 
-对比之下，网格写回用的是带 catalog 的 `qualifiedTableName`（[statementBuilder.ts:110](../src/sql/statementBuilder.ts#L110)），说明这是遗漏而非设计。
+对比之下，网格写回用的是带 catalog 的 `qualifiedTableName`（[statementBuilder.ts:110](../src/features/result-writeback/statementBuilder.ts#L110)），说明这是遗漏而非设计。
 
 - **修复**：`capabilities.supportsCatalogs === true` 时把 catalog 加进限定名；`${qualified}` 的语义改为"当前驱动可用的最完整限定名"，同步 README 与内置示例。
 
@@ -250,11 +250,11 @@ stop(): void {
 | P2 | `connection.open` 非原子 | [ConnectionRegistry.java:82](../bridge/src/main/java/com/opendbclient/bridge/conn/ConnectionRegistry.java#L82) | get→create→put 无锁；双击连接/超时重试会建两个池，后写覆盖先写，前者物理连接泄漏 |
 | P2 | 自动重启期间状态仍为 `ready` | [JdbcBridge.ts:359](../src/bridge/JdbcBridge.ts#L359) | 调度重启时不 `setState`，最长 1.5 s 内 `isReady===true`；`autoRestarts` 每次 ready 即清零，OOM 循环可无限重试 |
 | P2 | 启动失败状态卡在 `starting` | [JdbcBridge.ts:206](../src/bridge/JdbcBridge.ts#L206) | `resolveBridgeJar()`/`locateJava()` 在 spawn 前抛出且无 catch；spawn 的 `error` 是异步事件，只等 20 s 超时 |
-| P2 | INSERT/UPDATE 把占位符当数据写出 | [statementBuilder.ts:292](../src/sql/statementBuilder.ts#L292) | 复制 INSERT 会把 `[binary …]`、`… [N more characters omitted]` 当字面量；只给一行注释警告 |
-| P2 | 列补全失败被缓存成"没有列" | [metadataCache.ts:380](../src/sql/metadataCache.ts#L380) | 与刚修过的表列表问题同型；`cacheMinutes=0` 时一次瞬时失败会让表名补全在连接生命周期内不再重试 |
-| P2 | 预取部分失败仍记为成功 | [metadataCache.ts:306](../src/sql/metadataCache.ts#L306) | 10 个分片失败 9 个、成功 1 个 → 半张表列表按新鲜缓存，直到 TTL/手动刷新 |
+| P2 | INSERT/UPDATE 把占位符当数据写出 | [statementBuilder.ts:292](../src/features/result-writeback/statementBuilder.ts#L292) | 复制 INSERT 会把 `[binary …]`、`… [N more characters omitted]` 当字面量；只给一行注释警告 |
+| P2 | 列补全失败被缓存成"没有列" | [metadataCache.ts:380](../src/features/completion/metadataCache.ts#L380) | 与刚修过的表列表问题同型；`cacheMinutes=0` 时一次瞬时失败会让表名补全在连接生命周期内不再重试 |
+| P2 | 预取部分失败仍记为成功 | [metadataCache.ts:306](../src/features/completion/metadataCache.ts#L306) | 10 个分片失败 9 个、成功 1 个 → 半张表列表按新鲜缓存，直到 TTL/手动刷新 |
 | P2 | 元数据示例规则与 catalog 模型冲突 | [metadataQueries.ts:369](../src/sql/metadataQueries.ts#L369) | MySQL 示例按"库=schema"写：`mysql-schemas` 无 catalog 过滤，装上后每个库下再长出所有库；`mysql-tables` 用裸 `${schema}` 塞进引号 |
-| P2 | 反斜杠转义只做单引号加倍 | [statementBuilder.ts:169](../src/sql/statementBuilder.ts#L169) | MySQL/MariaDB 默认 `\` 仍是转义符：`C:\temp` 落库变成 Tab，结尾 `\` 会吞掉收尾引号 |
+| P2 | 反斜杠转义只做单引号加倍 | [statementBuilder.ts:169](../src/features/result-writeback/statementBuilder.ts#L169) | MySQL/MariaDB 默认 `\` 仍是转义符：`C:\temp` 落库变成 Tab，结尾 `\` 会吞掉收尾引号 |
 | P2 | 查询历史记录"变量替换后"的 SQL | [queryCommands.ts:357](../src/commands/queryCommands.ts#L357) | `${TOKEN}` 被替换成真实值后写入明文 JSONL（最多 500 条），令牌/口令长期留盘 |
 | P2 | URL 内嵌凭据明文落盘并展示 | [ConnectionFormPanel.ts:279](../src/webview/ConnectionFormPanel.ts#L279) | 表单明确引导"URL 带凭据时留空密码"；URL 原样进 `connections.json`、树 tooltip、状态栏、QuickPick、debug 日志 |
 | P2 | 结果淘汰/关闭无引用计数 | [QueryRegistry.java:306](../bridge/src/main/java/com/opendbclient/bridge/result/QueryRegistry.java#L306) | LRU 只看 `lastAccessedMillis`，可能关掉正在导出/翻页的 store |
@@ -285,8 +285,8 @@ stop(): void {
 - **执行 DDL 后只失效树缓存**：新建/删除表在补全里最长 `cacheMinutes` 不可见（[queryCommands.ts:383](../src/commands/queryCommands.ts#L383)）。
 - **重复执行不释放旧结果**：`setRunning` 直接清空 `queryId` 而不 `queryClose`，同一面板连续执行会累积 spill 文件，直到 LRU 挤掉正在看的结果（[ResultPanel.ts:183](../src/webview/ResultPanel.ts#L183)）。
 - **分页响应无代际标识**：旧 `fetch` 的响应可以覆盖新结果的 rows，形成"新列 + 旧值"，再生成 SQL 就是错行（[ResultPanel.ts:334](../src/webview/ResultPanel.ts#L334)）。
-- **`sqlContext` 不识别 PG dollar-quoting 与 `]]`**：函数体里的分号被当语句边界，补全在 DDL/函数体内失效（[sqlContext.ts:354](../src/sql/sqlContext.ts#L354)）；执行侧的 `sqlStatementParser` 是支持 dollar-quote 的，两套扫描器应合并。
-- **自连接结果被当作单表**：`sourceTableOf` 只看去重后的表名，`FROM users a JOIN users b` 会被判定可写回（[statementBuilder.ts:201](../src/sql/statementBuilder.ts#L201)）。
+- **`sqlContext` 不识别 PG dollar-quoting 与 `]]`**：函数体里的分号被当语句边界，补全在 DDL/函数体内失效（[sqlContext.ts:354](../src/features/completion/sqlContext.ts#L354)）；执行侧的 `sqlStatementParser` 是支持 dollar-quote 的，两套扫描器应合并。
+- **自连接结果被当作单表**：`sourceTableOf` 只看去重后的表名，`FROM users a JOIN users b` 会被判定可写回（[statementBuilder.ts:201](../src/features/result-writeback/statementBuilder.ts#L201)）。
 - **`Long.MIN_VALUE` 的 `Math.abs` 溢出**：条件判断会走"可精确"分支，但 −2^63 恰好能被 double 精确表示，实际不产生精度损失——记录为代码异味，不是 bug。
 
 ## 七、建议的修复顺序

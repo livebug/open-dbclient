@@ -167,6 +167,16 @@ test('validate answers both ways', async () => {
   }
 });
 
+test('format returns the text the server rendered', async () => {
+  const { client, analyzer } = clientFor('normal');
+  try {
+    assert.equal(await client.format('select 1', 'pgsql', '  '), 'formatted:select 1');
+  } finally {
+    client.dispose();
+    await analyzer.stop();
+  }
+});
+
 test('lineage returns the graph the server sent', async () => {
   const { client, analyzer } = clientFor('normal');
   try {

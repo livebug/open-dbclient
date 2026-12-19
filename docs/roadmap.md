@@ -32,10 +32,11 @@ flowchart LR
 ### P1 分析器闭环（下一步）
 
 - **Go 侧**：实现 `analyzer.format`（#21）；拍板补全上下文协议（#22，推荐方案 A：`analyze` 增补 clause/标识符区间，保持热路径无 IPC）。
-- **插件侧**（#1）：补全消费 Go scopes（保留本地兜底）；血缘面板；`repoScan`/`query` 影响面 UI；format provider（等 #21）。
+- **插件侧**（#1）：补全消费 Go scopes（保留本地兜底）；血缘面板；`repoScan`/`query` 影响面 UI；format provider 已接入。
 - **已完成**：两段式元数据——`analyze` 带 `connectionId`，按 `requires` 经 MetadataCache 取列后 `catalog.upsert` 再重分析；analyzer 重启/连接变化会清空已推送集合并调用 `catalog.clear`。
 - **已完成**：`Show SQL Lineage` 命令——调用 `analyzer.lineage`，生成表级 Mermaid + 列级明细的 Markdown 报告并打开预览。
 - **已完成**：`Scan SQL Repository` / `Analyze SQL Impact` 命令——调用 `analyzer.repoScan` / `analyzer.query`，提供上游/下游/追溯/影响面/搜索/孤儿节点查询与报告；契约 `query` 参数已对齐为 `kind/target/depth`。
+- **已完成**：SQL 格式化——Go 侧 `analyzer.format` 已实现（token 级，保留注释与占位符），扩展侧注册 DocumentFormattingEditProvider（`Shift+Alt+F`）。
 - **验收**：analyzer 缺失/崩溃/版本不符时 `npm test` + `npm run smoke` 全绿；补全热路径无 IPC；执行不被 analyzer 阻塞。
 
 ### P2 ETL IDE 楔子（方向待 #15）
@@ -54,7 +55,7 @@ flowchart LR
 
 | issue | 标题 | 状态 |
 |---|---|---|
-| [#1](https://github.com/livebug/open-dbclient/issues/1) | analyzer 接入：format provider 与 repoScan/query UI | 开放；两段式元数据、血缘报告与 repoScan/query 命令已完成，剩余 format（#21）与补全 scopes（#22） |
+| [#1](https://github.com/livebug/open-dbclient/issues/1) | analyzer 接入：format provider 与 repoScan/query UI | ✅ 已完成（两段式元数据、血缘报告、repoScan/query、format provider）；补全 scopes 由 #22 跟踪 |
 | [#2](https://github.com/livebug/open-dbclient/issues/2) | listen 断线清理 | ✅ 已修 |
 | [#3](https://github.com/livebug/open-dbclient/issues/3) | 导出路径无沙箱 | ✅ 已修 |
 | [#4](https://github.com/livebug/open-dbclient/issues/4) | 事务超时后台触发 | ✅ 已修 |

@@ -33,6 +33,7 @@ import { catalogTableOf, missingRequiredTables, qualifiedRequiredTable, required
 import { dialectForScript } from './analyzer/dialect';
 import { showSqlLineage } from './features/lineage/lineageCommand';
 import { querySqlImpact, scanSqlRepository } from './features/lineage/repoLineageCommand';
+import { registerSqlFormatProvider } from './features/format/SqlFormatProvider';
 import { WRITEBACK_TIMEOUT_MS, type WritebackGate } from './sql/validateWriteback';
 import { registerConnectionCommands, setDriverContext } from './commands/connectionCommands';
 import { registerQueryCommands } from './commands/queryCommands';
@@ -327,6 +328,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     // Registered once for the SQL language; the provider itself honours the enable setting.
     vscode.languages.registerCodeLensProvider({ language: 'sql' }, codeLens),
+    registerSqlFormatProvider({
+      getRuntime: () => analyzerForShutdown,
+      binding,
+      connections,
+    }),
 
     vscode.window.onDidChangeActiveTextEditor((editor) => syncVariables(editor?.document)),
     vscode.workspace.onDidChangeTextDocument((event) => {

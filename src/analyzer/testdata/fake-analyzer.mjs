@@ -112,6 +112,10 @@ function handle(frame) {
       respond(id, {});
       return;
 
+    case 'analyzer.format':
+      respond(id, { text: `formatted:${params.text ?? ''}` });
+      return;
+
     case 'analyzer.lineage':
       respond(id, {
         nodes: [{ id: 'public.orders', kind: 'physical' }],

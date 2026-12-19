@@ -190,7 +190,7 @@ flowchart LR
 | `validate` | ✅ 只查语法 | ✅ 写回复制前校验 |
 | `split` | ✅ 与 TS 扫描器 29/29 语句一致 | ✅ 对拍脚本在 `scripts/compare-split.mjs`(未切主路径) |
 | `lineage` | ✅ 节点/边 | ✅ `Show SQL Lineage` 报告 |
-| `format` | ❌ 未实现，调用返回 `UNKNOWN_METHOD` | ⏳ 客户端方法已存在，暂勿调用 |
+| `format` | ✅ token 级格式化（保留注释、字符串与 `${VAR}` 占位符） | ✅ DocumentFormattingEditProvider |
 | `repoScan` / `query` | ✅ | ✅ `Scan SQL Repository` / `Analyze SQL Impact` |
 
 > 契约检查只保证"名字一致"，不保证服务端有实现；上表是实现状态的唯一出处。

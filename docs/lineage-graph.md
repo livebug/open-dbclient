@@ -93,6 +93,7 @@ flowchart LR
 | 仓库图列级血缘 | 只显示表级边与 `columnCount` | 点节点再按需 `analyze` 对应脚本 |
 | 仓库级报告 | `Report` 仍为原 Markdown；不含图 | 可导出 SVG/PNG 或带图的 HTML 报告 |
 | 项目图 CTE/临时表 | 被过滤 | 需要时加图例开关或"展开脚本内节点" |
+| 孤立产出表（无列级边） | 脚本图只能靠节点 kind 推断；`INSERT ... VALUES` 等无列边的目标可能显示成 Source | `analyzer.lineage` 节点补 `produced` 标记（与 `repoScan.graph` 一致），见 [#41](https://github.com/livebug/antlr4-sql-go/issues/41) |
 | 旧分析器 | 回退推导，类型近似 | 文档提示升级 |
 
 ## 6. 测试

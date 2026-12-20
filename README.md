@@ -340,7 +340,7 @@ WHERE created_at >= ${V_DATE}
 
 底部面板的 **血缘图** 页签（与「SQL 脚本变量」同排）借鉴 dbt 的 Lineage 图，支持脚本级与仓库级两种视图：
 
-![仓库级血缘图（示例数据）](docs/images/lineage/01-project-overview.png)
+![仓库级血缘图（示例数据，含 TMP 临时表）](docs/images/lineage/01-project-overview.png)
 
 | dbt 图里的能力 | 这里的实现 |
 |---|---|
@@ -352,7 +352,7 @@ WHERE created_at >= ${V_DATE}
 | 刷新 | 重新执行当前脚本的 `analyzer.lineage` 或仓库 `analyzer.repoScan` |
 
 - **Show SQL Lineage**：当前脚本 → 调用 `analyzer.lineage`，图上物理目标表为 Model、只读表为 Source，CTE/临时表保留各自类型；列级边收进节点详情。
-- **Scan SQL Repository**：整个工作区 → 调用 `analyzer.repoScan` 的项目图 `graph`（Model/Source/View + 跨脚本表级边）；CTE 与临时表不进项目图，详情里点脚本可跳到对应 SQL 文件。
+- **Scan SQL Repository**：整个工作区 → 调用 `analyzer.repoScan` 的项目图 `graph`（Model/Source/View/Temp + 跨脚本表级边）；CTE 不进项目图，临时表以 `TMP` 保留，详情里点脚本可跳到对应 SQL 文件。
 - **Analyze SQL Impact**：仍输出上游/下游/追溯/影响面的 Markdown 报告，不改变。
 - 旧版分析器没有 `repoScan.graph` 时会退化为从 `files[].inputs/outputs` 推导（CTE/临时表可能显示为 Model）；升级 `sql-analyzer` 即得准确类型。
 
@@ -1050,7 +1050,7 @@ src/
 ## 已知限制
 
 - **没有方言层**。全部走标准 JDBC;某个数据库的私有语法、私有元数据、`\d` 之类的元命令都不支持
-- **交互式血缘图目前是表级 DAG + 节点详情里的列级列表**；没有列级 DAG、`Preview CTE` 或独立模型资源列表。仓库图不包含 CTE/临时表（脚本图保留类型），且 `repoScan.graph` 需要 `sql-analyzer` v0.6.0+；旧分析器会回退推导，类型可能不精确。
+- **交互式血缘图目前是表级 DAG + 节点详情里的列级列表**；没有列级 DAG、`Preview CTE` 或独立模型资源列表。仓库图不包含 CTE（临时表以 `TMP` 保留），且 `repoScan.graph` 需要 `sql-analyzer` v0.6.1+（v0.6.0 已有 Model/Source/View 图，v0.6.1 起保留临时表）；旧分析器会回退推导，类型可能不精确。
 - **健康监控不含数据库服务端指标**(连接数上限、锁等待、复制延迟等),只覆盖 JDBC 层与桥进程
 - **SQL 补全不做子查询 / CTE 作用域**,别名解析只在当前语句的顶层生效
 - **共享桥只有共享密钥鉴权**:没有 TLS、没有身份认证与令牌轮换,`tenantId` 由客户端自报,

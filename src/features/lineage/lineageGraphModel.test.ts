@@ -114,6 +114,27 @@ test('buildProjectGraph fallback promotes a table read before it is produced', (
   assert.equal(result.nodes.find((n) => n.id === 'ods.src')?.kind, 'source');
 });
 
+test('buildProjectGraph keeps temporary tables as temp resources', () => {
+  const graph: ProjectGraph = {
+    nodes: [
+      { id: 'ods.src', name: 'src', schema: 'ods', kind: 'source', consumers: ['e'] },
+      { id: 'tmp.stage', name: 'stage', schema: 'tmp', kind: 'temp', producer: 'e', consumers: ['f'] },
+      { id: 'app.rpt2', name: 'rpt2', schema: 'app', kind: 'model', producer: 'f' },
+    ],
+    edges: [
+      { from: 'ods.src', to: 'tmp.stage', columnCount: 1 },
+      { from: 'tmp.stage', to: 'app.rpt2', columnCount: 1 },
+    ],
+  };
+  const result = buildProjectGraph(graph, [], { title: 'repo' });
+  assert.equal(result.nodes.find((n) => n.id === 'tmp.stage')?.kind, 'temp');
+  assert.equal(result.nodes.find((n) => n.id === 'tmp.stage')?.producer, 'e');
+  assert.deepEqual(result.edges.map((e) => [e.from, e.to]), [
+    ['ods.src', 'tmp.stage'],
+    ['tmp.stage', 'app.rpt2'],
+  ]);
+});
+
 test('buildProjectGraph falls back to file inputs/outputs for older analyzers', () => {
   const files: RepoScanFile[] = [
     { script: 'a.sql', path: 'a.sql', success: true, skipped: 0, edgeCount: 1, inputs: ['ods.src'], outputs: ['dws.mid'] },

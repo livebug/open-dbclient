@@ -181,7 +181,7 @@ flowchart LR
 
 > `analyzer.analyze` 不返回 lineage 内部的 `ScriptAnalysis.Tables`：`scopes`（按语句的 relations/kind/别名/complete + 列类型/注释/PK）、`requires` 与 `analyzer.lineage` 已覆盖客户端需要。如将来需要列级 `Confirmed`，扩展 `ScopeColumn`，不重复下发 `tables`（见 [#17](https://github.com/livebug/antlr4-sql-go/issues/17)）。
 
-> `analyzer.repoScan.graph`（`sql-analyzer` v0.6.0+）是项目级表依赖图：脚本产出的物理表/视图为 `model`/`view`，只读外部表为 `source`；CTE 与临时表不进入项目图（脚本级血缘仍用 `analyzer.lineage`，其节点在 v0.6.0+ 标注 `cte`/`temp`）。`node.producer`/`node.consumers` 关联到 `files[].script`，`edge.columnCount` 是该表对背后的列级边数。
+> `analyzer.repoScan.graph`（`sql-analyzer` v0.6.1+；v0.6.0 已提供 Model/Source/View 图）是项目级表依赖图：脚本产出的物理表/视图为 `model`/`view`，只读外部表为 `source`，临时表为 `temp`；CTE 不进入项目图（脚本级血缘仍用 `analyzer.lineage`，其节点在 v0.6.0+ 标注 `cte`/`temp`）。`node.producer`/`node.consumers` 关联到 `files[].script`，`edge.columnCount` 是该表对背后的列级边数。
 `UNKNOWN_METHOD` `BAD_REQUEST`（后两个：未知方法 / 缺参数或 JSON 坏帧）。
 
 ### 5.1 当前实现状态（2026-12-19）

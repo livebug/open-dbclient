@@ -27,7 +27,7 @@ flowchart LR
 | Webview 宿主 | `src/features/lineage/LineageView.ts` | 注册底部页签；推状态；刷新、打开报告、打开脚本、空态命令 |
 | Webview 前端 | `media/lineage/main.ts` + `style.css` | 手写 SVG DAG；图例/搜索/缩放平移/详情；不使用第三方图库 |
 | 命令接线 | `lineageCommand.ts` / `repoLineageCommand.ts` | 取数并构造报告，交给 `LineageView` |
-| 项目图数据 | `antlr4-sql-go/cli/serve/repo.go` | `repoScan.graph`：资源节点 + 表级边；CTE/临时表过滤 |
+| 项目图数据 | `antlr4-sql-go/cli/serve/repo.go` | `repoScan.graph`：资源节点 + 表级边；CTE 过滤、临时表作为 TMP 保留 |
 
 ## 2. dbt 能力对照
 
@@ -52,11 +52,11 @@ flowchart LR
 | `model` | 脚本写出的物理表（INSERT/CTAS/…） | 写目标物理表 | 脚本产出的物理表 |
 | `view` | `TableKindView` / 后端 `kind=view` | ✅ | ✅ |
 | `cte` | `WITH` 定义的 CTE | ✅ | ❌（脚本内中间物） |
-| `temp` | 临时表（`CREATE TEMPORARY TABLE` 等） | ✅ | ❌ |
+| `temp` | 临时表（`CREATE TEMPORARY TABLE` 等） | ✅ | ✅（`TMP`，跨脚本可见） |
 
 - 脚本图：`analyzer.lineage` 的节点 kind 由 CLI 在 `buildLineageResult` 里用 Astdict 的 `WITH`/临时表声明补正，避免 CTE/临时表显示成 `physical`；表级边由列级边聚合，自环只留在列级详情里。
-- 项目图：CLI `buildProjectGraph` 从 `CrossScriptLineage` 取表级依赖，CTE/临时表按脚本内声明过滤；`TableLineage.SourceTables` 已展开 CTE 的上游外部表，因此过滤后外部来源边仍在。
-- 已发布/需要升级：`repoScan.graph` 与 CTE/temp kind 补正需要 `sql-analyzer` **v0.6.0+**；旧分析器没有 `graph` 时，扩展从 `files[].inputs/outputs` 回退推导（CTE/临时表可能显示成 Model）。
+- 项目图：CLI `buildProjectGraph` 从 `CrossScriptLineage` 取表级依赖；**CTE 按脚本内声明过滤，临时表保留为 `temp`**；`TableLineage.SourceTables` 已展开 CTE 的上游外部表，因此过滤 CTE 后外部来源边仍在。
+- 已发布/需要升级：`repoScan.graph` 与 CTE/temp kind 补正需要 `sql-analyzer` **v0.6.0+**；临时表进项目图自 **v0.6.1** 起。旧分析器没有 `graph` 时，扩展从 `files[].inputs/outputs` 回退推导（CTE/临时表可能显示成 Model）。
 
 ### `analyzer.repoScan` 新增结果字段
 
@@ -92,19 +92,19 @@ flowchart LR
 | 模型资源列表 | 依赖编辑器的文件列表 | 侧栏或图内搜索足够前暂不做 |
 | 仓库图列级血缘 | 只显示表级边与 `columnCount` | 点节点再按需 `analyze` 对应脚本 |
 | 仓库级报告 | `Report` 仍为原 Markdown；不含图 | 可导出 SVG/PNG 或带图的 HTML 报告 |
-| 项目图 CTE/临时表 | 被过滤 | 需要时加图例开关或"展开脚本内节点" |
+| 项目图 CTE | CTE 被过滤（脚本内中间物） | 需要时加图例开关或"展开脚本内节点"；临时表已作为 TMP 保留 |
 | 孤立产出表（无列级边） | 脚本图只能靠节点 kind 推断；`INSERT ... VALUES` 等无列边的目标可能显示成 Source | `analyzer.lineage` 节点补 `produced` 标记（与 `repoScan.graph` 一致），见 [#41](https://github.com/livebug/antlr4-sql-go/issues/41) |
 | 旧分析器 | 回退推导，类型近似 | 文档提示升级 |
 
 ## 6. 测试
 
 - `src/features/lineage/lineageGraphModel.test.ts`：脚本图聚合、CTE/temp 类型、项目图（后端 graph/回退）、链/菱形/环/缺失端点布局、确定性。
-- `antlr4-sql-go/cli/serve/repo_test.go`：`TestRepoScanProjectGraph`（model/source/view、跨脚本边、CTE 过滤、`producer`/`consumers`/`columnCount`）；`lineage_test.go`：`TestLineageCTEKind`。
+- `antlr4-sql-go/cli/serve/repo_test.go`：`TestRepoScanProjectGraph`（model/source/view/temp、跨脚本边、CTE 过滤、`producer`/`consumers`/`columnCount`）；`lineage_test.go`：`TestLineageCTEKind`。
 - 交互冒烟：用 `media/lineage/main.js` + mock `acquireVsCodeApi` 在 Edge headless 渲染（项目图、脚本图、搜索、空态、类型过滤）；截图在 `docs/images/lineage/`。
 
 ## 7. 效果预览（mock 数据）
 
-| 仓库级总览 | 节点详情 + 列级血缘 |
+| 仓库级总览（含 TMP 临时表） | 节点详情 + 列级血缘 |
 |---|---|
 | ![仓库级总览](images/lineage/01-project-overview.png) | ![仓库级节点详情](images/lineage/02-project-details.png) |
 | **脚本级（CTE/Temp）** | **搜索** |

@@ -210,8 +210,8 @@ export interface ProjectGraphNode {
   readonly id: string;
   readonly name: string;
   readonly schema?: string;
-  /** `source` (external table), `model` (table produced by a script) or `view`. */
-  readonly kind: 'source' | 'model' | 'view';
+  /** `source` (external table), `model` (table produced by a script), `view` or `temp`. */
+  readonly kind: 'source' | 'model' | 'view' | 'temp';
   /** Script that produces the table; absent for a source. */
   readonly producer?: string;
   /** Scripts that read the table as an input. */

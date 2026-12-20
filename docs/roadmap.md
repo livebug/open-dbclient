@@ -11,7 +11,7 @@
 | 版本 | `0.8.0`（未上 VS Code Marketplace） |
 | Java 桥 | 151 项测试通过，B-2/B-3/B-4/B-5 与 I-1/I-2/I-3/I-7 已修 |
 | 扩展 | 诊断/写回校验已接 analyzer；补全仍用本地 `sqlContext`，未消费 Go scopes |
-| 分析器 | `serve` 已实现诊断/split/scopes/lineage/repoScan/query；`format` 缺失 |
+| 分析器 | `serve` 已实现诊断/split/scopes/lineage/repoScan/query/format；`repoScan.graph` 提供项目级图 |
 | issue | open-dbclient #6/#7/#15；antlr4-sql-go #17/#20/#22/#23/#28/#29/#30/#32 |
 
 ## 阶段路线
@@ -34,10 +34,11 @@ flowchart LR
 - **Go 侧**：`analyzer.format` 已实现（#21 关闭，`unisql-render` v0.3.0）；拍板补全上下文协议（#22，推荐方案 A：`analyze` 增补 clause/标识符区间，保持热路径无 IPC）。
 - **契约基线**：AST 规范已定为 [027-UniSqlAST标准规范](https://github.com/livebug/antlr4-sql-go/blob/master/docs/design/027-UniSqlAST标准规范.md)（v1.0）——插件侧只需按 027 的规范形态与兼容形态读取 Astdict，不按方言分支；Hive/StaSql/PgSQL 的核心合规项（JOIN、star、DISTINCT、LIMIT、位置、CTE、CASE、CREATE cols、逗号 FROM）已全部对齐（#14/#24/#25/#26/#27 关闭）；DB2 LUW 主线已完成并关闭 #19：13/13 构造 + schema/CTE/DISTINCT/FETCH/关键字/谓词/DDL（`25e32f1`，**v0.4.0**），conformance 接 v0.4.0 断言（`baab80c` + `3dd755e` + `0f02fe4` + `a8aed48`）；render v0.4.0（`8762989`）补 is_distinct_from/LIKE ESCAPE 及同类算子。残余转 #32 跟踪：CREATE VIEW 血缘已由 lineage v0.11.0（`a8257f5`，`TableKindView`）修复，conformance/cli/lsp 已对齐（`8b937a6` / `4b57e69` / `95f72bc`，#33 关闭）；括号化谓词 grammar、Astnode LIKE escape、上游 WIP 规则、分组扩展 Astnode（#29）、DB2 for i（#30）仍待。PgSQL 谓词、链式 3+ 项 AND/OR、EXISTS/标量子查询已由 `58c08a8`+`b5e9e7e`（**v0.9.0**）修复，conformance 已接 v0.9.0（`cf4a118`+`940de43`；#31/#35/#36 关闭）；剩余 FROM 派生表、b_expr、ARRAY/UNIQUE、NOT 优先级等。Hive v0.8.0 / StaSql v0.6.0 已修 `^`/字段访问链/`[]`/LIKE ANY 并由 conformance `99fbd69` 接入（#34 关闭）；#37 的 `.`/三段列 sch/LIKE ANY 列表已由 ast v0.5.0（ExprList）+ render v0.5.0 补齐，conformance `4b3f2f6` 翻转断言并关闭 #37；#39（ExprList 下游）已关闭：lineage v0.12.0 + lsp v0.3.0 + conformance `ca0bdbf` 列表血缘断言，CLI/LSP 依赖已对齐（`6b63847` / `9da72c1`）；#38（Hive schema/限定列边/LIKE ANY 归属）已关闭：Hive v0.9.0 + lineage v0.13.1（修复写目标元数据覆盖回归/报告 schema 全名），conformance `e00386a`+`0019e2a` 翻正三组 KnownGaps，CLI `3fb2aa2` / LSP `4939a8e` 对齐。剩余：字面量 `kind` 为可选扩展；#22/#23 待决策。
 - **库侧技术债/方言**：lineage 的 `analysis` 兼容别名已清理并发布 **v0.10.0**（#17 第 1/2 项；cli/lsp/conformance 已迁移，CI 通过）；PgSQL 的 PL/pgSQL 简单 `BEGIN...END` 体已结构化到 `create_routine.sub_stmts`（#20 第一阶段，**v0.7.0**）；控制流 AST 表示待 #28 决策；ast 转换缺口（LIMIT/cols/using/MERGE values/BETWEEN/Loc 等）已修复并发布 **v0.4.0**（#8 覆盖率 91%，ast/render/lineage/parser CI 覆盖率门禁已上线并关闭 #8）。#17 仅剩 release.sh chore 提交一项（serve Tables 已决策不加：scopes + requires + lineage 足够，见 `contracts/analyzer.json`）。
-- **插件侧**（#1）：补全消费 Go scopes（保留本地兜底）；血缘面板；`repoScan`/`query` 影响面 UI；format provider 已接入。
+- **插件侧**（#1）：补全消费 Go scopes（保留本地兜底）；交互式血缘图（底部 Lineage 页签，dbt 风格）；`repoScan`/`query` 影响面报告；format provider 已接入。
 - **已完成**：两段式元数据——`analyze` 带 `connectionId`，按 `requires` 经 MetadataCache 取列后 `catalog.upsert` 再重分析；analyzer 重启/连接变化会清空已推送集合并调用 `catalog.clear`。
-- **已完成**：`Show SQL Lineage` 命令——调用 `analyzer.lineage`，生成表级 Mermaid + 列级明细的 Markdown 报告并打开预览。
-- **已完成**：`Scan SQL Repository` / `Analyze SQL Impact` 命令——调用 `analyzer.repoScan` / `analyzer.query`，提供上游/下游/追溯/影响面/搜索/孤儿节点查询与报告；契约 `query` 参数已对齐为 `kind/target/depth`。
+- **已完成**：`Show SQL Lineage` / `Scan SQL Repository` 改为在底部 **血缘图** 页签打开交互式图（dbt 风格）——脚本级 `analyzer.lineage`（Model/Source/View/CTE/Temp、列级血缘详情）与仓库级 `repoScan.graph`（Model/Source/View + 跨脚本表级边）；支持资源类型图例过滤、搜索、拖拽/滚轮/适配、节点详情、打开脚本、Markdown 报告与刷新；[docs/lineage-graph.md](lineage-graph.md)。
+- **已完成**：`Analyze SQL Impact` 命令——调用 `analyzer.query`，提供上游/下游/追溯/影响面/搜索/孤儿节点查询与 Markdown 报告；契约 `query` 参数已对齐为 `kind/target/depth`。
+- **已完成**：dbt Lineage 能力对照与后端字段：`repoScan.graph`（node kind/producer/consumers + 表级边 + columnCount），CLI `sql-analyzer` v0.6.0；CTE/临时表在项目图过滤、在脚本图保留类型；旧分析器回退 `files[].inputs/outputs`。
 - **已完成**：SQL 格式化——Go 侧 `analyzer.format` 已实现（token 级，保留注释与占位符），扩展侧注册 DocumentFormattingEditProvider（`Shift+Alt+F`）。
 - **验收**：analyzer 缺失/崩溃/版本不符时 `npm test` + `npm run smoke` 全绿；补全热路径无 IPC；执行不被 analyzer 阻塞。
 

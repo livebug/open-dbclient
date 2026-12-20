@@ -146,6 +146,25 @@ function handle(frame) {
         durationMillis: 1,
         successCount: 1,
         errorCount: 0,
+        graph: {
+          nodes: [
+            {
+              id: 'public.orders',
+              name: 'orders',
+              schema: 'public',
+              kind: 'source',
+              consumers: ['etl'],
+            },
+            {
+              id: 'public.summary',
+              name: 'summary',
+              schema: 'public',
+              kind: 'model',
+              producer: 'etl',
+            },
+          ],
+          edges: [{ from: 'public.orders', to: 'public.summary', columnCount: 1 }],
+        },
       });
       return;
 

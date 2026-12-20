@@ -65,6 +65,16 @@ const targets = [
     sourcemap: !production,
     minify: production,
   },
+  {
+    entryPoints: ['media/lineage/main.ts'],
+    outfile: 'media/lineage/main.js',
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    target: 'chrome120',
+    sourcemap: !production,
+    minify: production,
+  },
 ];
 
 if (watch) {

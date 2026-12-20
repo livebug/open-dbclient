@@ -73,6 +73,12 @@
           "name": "%view.variables%",
           "type": "webview",
           "icon": "media/icon/database.svg"
+        },
+        {
+          "id": "open-dbclient.lineage",
+          "name": "%view.lineage%",
+          "type": "webview",
+          "icon": "media/icon/lineage.svg"
         }
       ]
     },

@@ -3,6 +3,7 @@
   "view.connections": "连接",
   "view.history": "查询历史",
   "view.variables": "SQL 脚本变量",
+  "view.lineage": "血缘图",
   "welcome.connections": "还没有任何数据库连接。\n\n连接之前需要一份 JDBC 驱动 jar:打开驱动目录把 jar 放进去,然后新建连接。\n\n[新建连接](command:open-dbclient.addConnection)\n[打开驱动目录](command:open-dbclient.openDriverFolder)",
   "cmd.addConnection": "新建连接",
   "cmd.editConnection": "编辑连接",

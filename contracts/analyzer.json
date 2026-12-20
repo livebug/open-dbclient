@@ -82,7 +82,7 @@
       "name": "analyzer.repoScan",
       "direction": "client->server",
       "params": ["root", "dialect"],
-      "result": ["files", "durationMillis", "successCount", "errorCount"]
+      "result": ["files", "durationMillis", "successCount", "errorCount", "graph"]
     },
     {
       "name": "analyzer.query",

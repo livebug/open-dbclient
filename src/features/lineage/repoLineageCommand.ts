@@ -8,6 +8,7 @@ import type { SqlEditorBinding } from '../../service/SqlEditorBinding.ts';
 import type { VirtualDocumentProvider } from '../../util/VirtualDocuments.ts';
 import { t } from '../../util/i18n.ts';
 import { describeError, log } from '../../util/logger.ts';
+import type { LineageView } from './LineageView.ts';
 import { renderQueryReport, renderRepoScanReport } from './lineageReport.ts';
 
 export interface RepoLineageDependencies {
@@ -15,6 +16,7 @@ export interface RepoLineageDependencies {
   readonly binding: SqlEditorBinding;
   readonly connections: ConnectionService;
   readonly virtualDocuments: VirtualDocumentProvider;
+  readonly view: LineageView;
 }
 
 function requireRuntime(deps: RepoLineageDependencies): { readonly client: AnalyzerClient } | undefined {
@@ -107,7 +109,13 @@ export async function scanSqlRepository(deps: RepoLineageDependencies): Promise<
       },
       () => runtime.client.repoScan(root, dialect),
     );
-    await showReport(deps, 'sql-repo-scan', renderRepoScanReport(result));
+    const title = root.split(/[\\/]/).filter(Boolean).pop() ?? root;
+    deps.view.showProject({
+      result,
+      title,
+      subtitle: root,
+      report: renderRepoScanReport(result),
+    });
   } catch (error) {
     log.debug(`Could not scan the SQL repository: ${describeError(error)}`);
     void vscode.window.showErrorMessage(

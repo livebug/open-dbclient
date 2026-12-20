@@ -3,6 +3,7 @@
   "view.connections": "Connections",
   "view.history": "Query History",
   "view.variables": "SQL Script Variables",
+  "view.lineage": "Lineage",
   "welcome.connections": "No database connections yet.\n\nBefore connecting you need a JDBC driver jar. Open the driver folder and drop the jar in, then add a connection.\n\n[Add Connection](command:open-dbclient.addConnection)\n[Open Driver Folder](command:open-dbclient.openDriverFolder)",
   "cmd.addConnection": "Add Connection",
   "cmd.editConnection": "Edit Connection",

@@ -153,6 +153,19 @@ node scripts/smoke-test.mjs C:\Repos\.tools\drivers
 | TC-M01 | P0 | VSIX 内容完整 | 解包 VSIX | 含 `out/extension.js`、`media/*/main.js`、`resources/bridge.jar`；不含 `src/`、`testdata/`、`contracts/`、`docs/` | A（安装后运行） | ✅ |
 | TC-M02 | P0 | 安装后可运行 | 安装 VSIX 后执行 TC-B01 | 功能与开发态一致 | A | ✅ |
 
+### N. 交互式血缘图（dbt 风格）
+
+| ID | 级别 | 场景 | 步骤/前置 | 期望 | 自动化 | 结果 |
+|---|---|---|---|---|---|---|
+| TC-N01 | P0 | 脚本级血缘图 | 打开已绑定连接或带 `-- @dialect` 的 SQL，执行 **Show SQL Lineage** | 底部「血缘图」页签打开；Source/Model/View/CTE/Temp 徽标与颜色正确；箭头方向与表级依赖一致；列级边不画成表级自环 | M（模型/布局有单测） | 待测 |
+| TC-N02 | P0 | 节点详情 | 点击一个 Model 节点 | 右侧详情显示类型/schema/脚本/列/表级上下游/列级血缘（transform/condition）；关联边高亮、无关节点变淡；关闭后恢复 | M | 待测 |
+| TC-N03 | P1 | 搜索与类型过滤 | 搜索 `orders`；再点底部「源表」图例 | 命中节点高亮、其余变淡，显示匹配数；图例可隐藏/恢复类型，边随节点一起过滤；无匹配时有提示 | M | 待测 |
+| TC-N04 | P1 | 缩放/平移/适配 | 滚轮缩放、空白处拖拽、点 Fit | 视图跟随；Fit 回到全图；缩放百分比更新；节点仍可点击 | M | 待测 |
+| TC-N05 | P0 | 仓库级图 | 执行 **Scan SQL Repository**（需要 `sql-analyzer` v0.6.0+） | 节点为 Model/Source/View；CTE/临时表不出现；跨脚本边完整；点节点后详情里的脚本块可打开对应文件 | M（CLI graph 有 Go 测试） | 待测 |
+| TC-N06 | P1 | 报告与刷新 | 点右上「报告」；点底部刷新 | 打开原 Markdown 报告；刷新按当前模式重跑 `lineage` 或 `repoScan`，图重置到新数据 | M | 待测 |
+| TC-N07 | P1 | 空态与旧分析器 | 初次打开页签；换用无 `repoScan.graph` 的旧分析器扫描仓库 | 空态显示两个入口按钮；旧分析器仍能出图，但类型为近似推导（CTE/临时表可能显示成 Model） | M | 待测 |
+| TC-N08 | P2 | 无血缘脚本 | 对 `SELECT 1` 执行 Show SQL Lineage | 提示「这个脚本没有可用的血缘信息」，不打开空图 | M | 待测 |
+
 ## 四、自动化覆盖对照
 
 | 报告断言/截图 | 对应用例 |
@@ -165,6 +178,7 @@ node scripts/smoke-test.mjs C:\Repos\.tools\drivers
 | New Query | TC-B02（部分） |
 | 补全 `items` | TC-G01 |
 | 变量面板 | TC-H01 |
+| 血缘图模型/布局单测、CLI repoScan graph | TC-N01、TC-N05（部分） |
 | 连接树 + 历史 | TC-I01、TC-F01（部分） |
 | H2 注释补全 6 项断言 | TC-G02、TC-G03、TC-G04 |
 | smoke 131 项 | TC-D07、TC-D08、TC-E01–E05、TC-F03 |
@@ -176,6 +190,8 @@ node scripts/smoke-test.mjs C:\Repos\.tools\drivers
 - **E01**：导出对话框是原生窗口，自动化只能覆盖桥侧；手工导出后核对行数、BOM、长文本是否完整（H2/SQLite fixture 都准备了长文本与二进制）。
 - **K02**：结束 java 进程后观察：面板关闭、`The JDBC bridge exited unexpectedly` 日志、自动重启次数（≤3），第 4 次应停在 failed。
 - **G05**：准备两表同名列（fixture 可临时加），确认补全按别名分别成项。
+- **N01/N05**：先确认 `sql-analyzer` 版本 ≥ v0.6.0（命令「检查 SQL 分析器」或 `system.info` 可见版本），否则项目图走回退推导；测试用多脚本仓库（如 `raw → stg → dws → app`）检查跨脚本边与 CTE 过滤；脚本模式可用含 `WITH` + 临时表的 SQL 检查 CTE/Temp 徽标。
+- **N03/N04**：在底部血缘图页签拖拽/缩放后点节点，确认仍能选中；Fit 后图完整可见（详情打开时自动让出侧栏宽度）。
 
 ## 六、执行记录
 

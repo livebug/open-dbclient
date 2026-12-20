@@ -13,6 +13,8 @@ media/connection/main.js
 media/connection/main.js.map
 media/variables/main.js
 media/variables/main.js.map
+media/lineage/main.js
+media/lineage/main.js.map
 
 # Compiled bridge artifacts
 bridge/out/

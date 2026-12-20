@@ -32,6 +32,7 @@ import { AnalyzerDiagnostics } from './analyzer/diagnosticsController';
 import { catalogTableOf, missingRequiredTables, qualifiedRequiredTable, requiredTableKey } from './analyzer/catalog';
 import { dialectForScript } from './analyzer/dialect';
 import { showSqlLineage } from './features/lineage/lineageCommand';
+import { LineageView } from './features/lineage/LineageView';
 import { querySqlImpact, scanSqlRepository } from './features/lineage/repoLineageCommand';
 import { registerSqlFormatProvider } from './features/format/SqlFormatProvider';
 import { WRITEBACK_TIMEOUT_MS, type WritebackGate } from './sql/validateWriteback';
@@ -114,6 +115,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const codeLens = new SqlCodeLensProvider();
   const variables = new VariableService(context);
   const variablesView = new VariablesView(context.extensionUri, variables);
+  const lineageView = new LineageView(context.extensionUri, virtualDocuments);
 
   // Completion is instant once the table list is cached, so it is fetched in the background as soon
   // as a connection comes up. On a database with thousands of tables that prefetch is slow enough to
@@ -285,6 +287,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     codeLens,
     variables,
     variablesView,
+    lineageView,
     onConnectionStateChanged,
     virtualDocuments,
     virtualDocuments.register(),
@@ -294,6 +297,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     vscode.window.registerTreeDataProvider(VIEW_HISTORY, historyTree),
     vscode.window.registerWebviewViewProvider(VariablesView.viewType, variablesView),
+    vscode.window.registerWebviewViewProvider(LineageView.viewType, lineageView),
     vscode.commands.registerCommand(Commands.listDrivers, () => listDrivers(dependencies)),
     vscode.commands.registerCommand(Commands.restartBridge, () => restartBridge(dependencies)),
     vscode.commands.registerCommand(Commands.showHealth, () => health.showReport()),
@@ -303,7 +307,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         getRuntime: () => analyzerForShutdown,
         binding,
         connections,
-        virtualDocuments,
+        view: lineageView,
       }),
     ),
     vscode.commands.registerCommand(Commands.scanRepository, () =>
@@ -312,6 +316,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         binding,
         connections,
         virtualDocuments,
+        view: lineageView,
       }),
     ),
     vscode.commands.registerCommand(Commands.queryLineage, () =>
@@ -320,6 +325,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         binding,
         connections,
         virtualDocuments,
+        view: lineageView,
       }),
     ),
 

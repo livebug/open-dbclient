@@ -5,19 +5,19 @@ import type { AnalyzerClient } from '../../analyzer/AnalyzerClient.ts';
 import { dialectForScript } from '../../analyzer/dialect.ts';
 import type { ConnectionService } from '../../service/ConnectionService.ts';
 import type { SqlEditorBinding } from '../../service/SqlEditorBinding.ts';
-import type { VirtualDocumentProvider } from '../../util/VirtualDocuments.ts';
 import { t } from '../../util/i18n.ts';
 import { describeError, log } from '../../util/logger.ts';
+import type { LineageView } from './LineageView.ts';
 import { renderLineageReport } from './lineageReport.ts';
 
 export interface LineageDependencies {
   readonly getRuntime: () => { readonly client: AnalyzerClient } | undefined;
   readonly binding: SqlEditorBinding;
   readonly connections: ConnectionService;
-  readonly virtualDocuments: VirtualDocumentProvider;
+  readonly view: LineageView;
 }
 
-/** Shows table/column lineage for the active SQL file as a Markdown report. */
+/** Shows table/column lineage for the active SQL file in the interactive Lineage view. */
 export async function showSqlLineage(deps: LineageDependencies): Promise<void> {
   const document = vscode.window.activeTextEditor?.document;
   if (!document || document.languageId !== 'sql') {
@@ -57,15 +57,20 @@ export async function showSqlLineage(deps: LineageDependencies): Promise<void> {
       connectionId: connectionId ?? '',
     });
     if (lineage.nodes.length === 0 && lineage.edges.length === 0) {
+      deps.view.showEmpty();
       void vscode.window.showInformationMessage(t('No lineage is available for this script.'));
       return;
     }
-    const report = await deps.virtualDocuments.show('sql-lineage', 'md', renderLineageReport(lineage));
-    try {
-      await vscode.commands.executeCommand('markdown.showPreviewToSide', report.uri);
-    } catch {
-      // The Markdown text is open either way; a missing preview command is not fatal.
-    }
+    const relative = vscode.workspace.asRelativePath(document.uri, false);
+    const scriptName = relative.split(/[\\/]/).pop() ?? relative;
+    deps.view.showScript({
+      lineage,
+      scriptName,
+      title: scriptName,
+      subtitle: relative !== scriptName ? relative : undefined,
+      scriptPath: document.uri.fsPath,
+      report: renderLineageReport(lineage),
+    });
   } catch (error) {
     log.debug(`Could not read SQL lineage: ${describeError(error)}`);
     void vscode.window.showErrorMessage(t('Could not read SQL lineage: {0}', describeError(error)));

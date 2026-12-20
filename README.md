@@ -336,6 +336,28 @@ WHERE created_at >= ${V_DATE}
   (`Statement.cancel()` 真的会打到数据库,不是只丢结果)
 - 单次查询最多取 `100000` 行,超出会被标记截断
 
+### 交互式血缘图（Lineage）
+
+底部面板的 **血缘图** 页签（与「SQL 脚本变量」同排）借鉴 dbt 的 Lineage 图，支持脚本级与仓库级两种视图：
+
+![仓库级血缘图（示例数据）](docs/images/lineage/01-project-overview.png)
+
+| dbt 图里的能力 | 这里的实现 |
+|---|---|
+| 按资源类型着色 + 图例开关 | Source / Model / View / CTE / Temp；点图例可隐藏/显示某类，边随节点一起过滤 |
+| 搜索 | 按表名、schema、列名或脚本名匹配，命中节点高亮、其余变淡 |
+| 平移 / 缩放 / 适配 | 空白处拖拽平移、滚轮缩放、Fit 一键适配；底部有缩放百分比 |
+| 点节点看详情 | 右侧详情栏：类型、schema、脚本、列、表级上下游、列级血缘（含 transform/condition） |
+| 打开脚本 / 报告 | 详情里的脚本块直接打开文件；右上角 **报告** 打开原 Markdown 报告 |
+| 刷新 | 重新执行当前脚本的 `analyzer.lineage` 或仓库 `analyzer.repoScan` |
+
+- **Show SQL Lineage**：当前脚本 → 调用 `analyzer.lineage`，图上物理目标表为 Model、只读表为 Source，CTE/临时表保留各自类型；列级边收进节点详情。
+- **Scan SQL Repository**：整个工作区 → 调用 `analyzer.repoScan` 的项目图 `graph`（Model/Source/View + 跨脚本表级边）；CTE 与临时表不进项目图，详情里点脚本可跳到对应 SQL 文件。
+- **Analyze SQL Impact**：仍输出上游/下游/追溯/影响面的 Markdown 报告，不改变。
+- 旧版分析器没有 `repoScan.graph` 时会退化为从 `files[].inputs/outputs` 推导（CTE/临时表可能显示为 Model）；升级 `sql-analyzer` 即得准确类型。
+
+实现、数据口径与交互细节见 [docs/lineage-graph.md](docs/lineage-graph.md)。
+
 ### 结果网格
 
 - 虚拟滚动:几十万行也不卡(界面每页 200 行,按需从磁盘拉)
@@ -725,9 +747,9 @@ java -jar bridge.jar --listen 7878 --token "$(cat ~/.opendbclient-token)"
 | List Loaded Drivers | 查看已加载驱动 |
 | **其它** | |
 | Show JDBC Health | 打开健康报告 |
-| Show SQL Lineage | 显示当前 SQL 文件的表级/列级血缘（依赖 SQL 分析器） |
-| Scan SQL Repository | 扫描工作区 SQL 文件并建立跨脚本血缘索引 |
-| Analyze SQL Impact | 查询上游/下游/影响面/搜索/孤儿节点（需先扫描仓库） |
+| Show SQL Lineage | 在底部「血缘图」页签显示当前 SQL 的交互式表级/列级血缘（依赖 SQL 分析器） |
+| Scan SQL Repository | 扫描工作区 SQL 文件并建立跨脚本血缘索引，在「血缘图」页签打开仓库图 |
+| Analyze SQL Impact | 查询上游/下游/影响面/搜索/孤儿节点（需先扫描仓库），输出 Markdown 报告 |
 | Restart JDBC Bridge | 重启 Java 桥 |
 | Filter Tables and Views / Clear Table Filter | 按名称筛选或清除筛选 |
 | Refresh Metadata Cache / Refresh / Refresh All | 刷新缓存与树 |
@@ -995,6 +1017,7 @@ src/
 │   ├── metadata-tree/     连接树、节点类型、catalog 层级
 │   ├── history/           查询历史存储与历史树
 │   ├── variables/         脚本变量解析、变量服务、变量视图
+│   ├── lineage/           交互式血缘图：脚本/仓库图模型、布局、底部 Lineage 视图
 │   ├── health/            JDBC 健康监控
 │   └── connection-form/   连接表单、连接模板
 ├── bridge/     桥进程客户端(帧解析、请求关联、Java 探测、进程生命周期)
@@ -1027,6 +1050,7 @@ src/
 ## 已知限制
 
 - **没有方言层**。全部走标准 JDBC;某个数据库的私有语法、私有元数据、`\d` 之类的元命令都不支持
+- **交互式血缘图目前是表级 DAG + 节点详情里的列级列表**；没有列级 DAG、`Preview CTE` 或独立模型资源列表。仓库图不包含 CTE/临时表（脚本图保留类型），且 `repoScan.graph` 需要 `sql-analyzer` v0.6.0+；旧分析器会回退推导，类型可能不精确。
 - **健康监控不含数据库服务端指标**(连接数上限、锁等待、复制延迟等),只覆盖 JDBC 层与桥进程
 - **SQL 补全不做子查询 / CTE 作用域**,别名解析只在当前语句的顶层生效
 - **共享桥只有共享密钥鉴权**:没有 TLS、没有身份认证与令牌轮换,`tenantId` 由客户端自报,

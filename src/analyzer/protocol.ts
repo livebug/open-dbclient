@@ -205,12 +205,41 @@ export interface RepoScanFile {
   readonly inputs?: readonly string[];
 }
 
+/** One node of the project-level lineage graph returned by `analyzer.repoScan`. */
+export interface ProjectGraphNode {
+  readonly id: string;
+  readonly name: string;
+  readonly schema?: string;
+  /** `source` (external table), `model` (table produced by a script) or `view`. */
+  readonly kind: 'source' | 'model' | 'view';
+  /** Script that produces the table; absent for a source. */
+  readonly producer?: string;
+  /** Scripts that read the table as an input. */
+  readonly consumers?: readonly string[];
+}
+
+/** One table-level edge of the project graph. */
+export interface ProjectGraphEdge {
+  readonly from: string;
+  readonly to: string;
+  /** Number of column-level edges behind this table dependency (may be 0). */
+  readonly columnCount: number;
+}
+
+/** Project-level graph: resources across scripts and the table dependencies between them. */
+export interface ProjectGraph {
+  readonly nodes: readonly ProjectGraphNode[];
+  readonly edges: readonly ProjectGraphEdge[];
+}
+
 /** Result of `analyzer.repoScan`. */
 export interface RepoScanResult {
   readonly files: readonly RepoScanFile[];
   readonly durationMillis: number;
   readonly successCount: number;
   readonly errorCount: number;
+  /** Project graph; absent when talking to an older analyzer. */
+  readonly graph?: ProjectGraph;
 }
 
 /** Result of `analyzer.query`: table/column ids or file names, plus any column edges. */
